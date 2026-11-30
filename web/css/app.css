@@ -920,3 +920,21 @@ a.tabbtn { display: inline-flex; align-items: center; text-decoration: none; }
 .push-panel .warn-box, .push-panel .bad-box { display: block; }
 .push-steps { margin: .5rem 0 0; padding-inline-start: 1.3rem; line-height: 1.9; }
 .push-steps svg { width: 1.1em; height: 1.1em; vertical-align: -0.2em; }
+
+/* التوقيع الموحد (1.41) */
+.sg-slot { display: grid; gap: 4px; text-align: center; }
+.sg-slot > span { font-weight: 700; }
+.sg-pad { min-height: 78px; border-bottom: 1px solid #000; display: flex; align-items: flex-end; justify-content: center; padding: 2px; }
+.sg-pad img { max-width: 100%; max-height: 74px; display: block; }
+.sg-add { min-height: 44px; width: 100%; margin-bottom: 4px; border: 1.5px dashed #8A938D; border-radius: 8px; background: #FAFBFA; color: var(--palm); font: inherit; font-weight: 600; cursor: pointer; }
+.sg-add:hover { background: #F1F6F2; }
+.sg-who { font-weight: 700; }
+.sg-when { color: #555; }
+.sg-canvas-wrap { position: relative; border: 1.5px solid var(--palm); border-radius: 10px; background: #fff; touch-action: none; }
+.sg-canvas-wrap canvas { display: block; width: 100%; height: 240px; touch-action: none; cursor: crosshair; }
+.sg-hint { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: #B5BDB7; pointer-events: none; }
+.sg-hint[hidden] { display: none; }
+.signs-n { grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); }
+@media print { .no-print { display: none !important; } }
+.of-sigd { display: inline-flex; align-items: center; gap: 6px; margin-inline-start: 8px; }
+.of-sigd img { background: #fff; border-radius: 4px; padding: 1px 4px; }

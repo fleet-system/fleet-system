@@ -3,8 +3,9 @@
 // شبكة المهام، سجل حي) + بطاقات الفريق + الموافقات. كل الأرقام من البيانات الفعلية (قراءة فقط).
 // الكتابة الوحيدة: إضافة مهمة (office_add_task) وقرار «موافق/لا» للمسؤول (office_decide). بدون أي تغيير في قاعدة البيانات.
 import * as api from '../api.js';
+import { signFlow } from '../signature.js';
 import { html, raw, icon, toast, $, $$ } from '../ui.js';
-import { num, date, label, errorText } from '../fmt.js';
+import { num, date, dateTime, label, errorText } from '../fmt.js';
 import { loadPredictions } from './predict.js';
 import { AGENTS, TASK_AGENTS, agentById, routeAgent, buildOffice, buildBrief } from '../office.js';
 
@@ -67,8 +68,9 @@ const room = (a, P) => html`
   </button>`;
 
 const itemLi = (it) => html`<li class="of-it of-${it.level}"><span class="of-pill">${LVL[it.level] || ''}</span>${raw(it.href ? html`<a href="${it.href}">${it.text}</a>` : html`<span>${it.text}</span>`)}</li>`;
+let officeSigs = {};
 const taskLi = (t, admin) => html`<li class="of-task" data-task="${t.id}"><span class="of-tst of-ts-${t.status}">${TASK_ST[t.status]}</span>
-  <b class="num">#${t.task_no}</b> <span>${t.title}</span>${raw(t.needs_note ? html`<small class="of-need">${t.needs_note}</small>` : '')}${raw(t.result ? html`<small class="muted">النتيجة: ${t.result}</small>` : '')}
+  <b class="num">#${t.task_no}</b> <span>${t.title}</span>${raw(t.needs_note ? html`<small class="of-need">${t.needs_note}</small>` : '')}${raw(t.result ? html`<small class="muted">النتيجة: ${t.result}</small>` : '')}${raw(officeSigs[t.id] ? html`<span class="of-sigd"><img alt="توقيع الموافقة" src="${officeSigs[t.id].image}" height="28"> <small class="num muted">${officeSigs[t.id].signer_name} · ${dateTime(officeSigs[t.id].signed_at)}</small></span>` : '')}
   ${raw(t.status === 'needs_you' && admin ? html`<span class="of-acts"><input class="of-note" placeholder="ملاحظة (اختياري)" aria-label="ملاحظة"><button class="btn btn-primary btn-sm" data-decide="approved">موافق</button><button class="btn btn-sm" data-decide="rejected">لا</button></span>` : '')}</li>`;
 
 function detail(a, admin, P) {
@@ -119,6 +121,8 @@ export async function renderOffice(el) {
   let d;
   try { d = await loadAll(); } catch (e) { el.innerHTML = html`<div class="form-error">${errorText(e)}</div>`; return; }
   const { office, tasks, reports } = d;
+  officeSigs = {};
+  try { (await api.get('document_signatures', { select: 'entity_id,image,signer_name,signed_at', entity_type: 'eq.office_task', is_active: 'eq.true' })).forEach((x) => { officeSigs[x.entity_id] = x; }); } catch (_) { /* قبل تنفيذ 0029 */ }
   const admin = !!api.currentUser()?.is_admin;
   const ready = tasks !== null;
   const daily = (reports || []).find((r) => r.kind === 'daily');
@@ -214,18 +218,22 @@ export async function renderOffice(el) {
   $$('.of-room', el).forEach((b) => b.addEventListener('click', () => show(b.dataset.agent)));
   $$('.ops-ag', el).forEach((b) => b.addEventListener('click', () => show(b.dataset.ag)));
 
-  el.addEventListener('click', async (e) => {
+  if (el._ofClick) el.removeEventListener('click', el._ofClick);
+  el._ofClick = async (e) => {
     if (e.target.closest('[data-close]')) { $('#of-detail', el).innerHTML = ''; $$('.of-room', el).forEach((b) => b.classList.remove('of-sel')); return; }
     const btn = e.target.closest('[data-decide]');
     if (!btn) return;
     const li = btn.closest('[data-task]');
     btn.disabled = true;
     try {
+      // التوقيع الموحد: عند الموافقة يُعرض الرسم؛ إلغاؤه لا يمنع الموافقة (الوظيفة الحالية كما هي)
+      if (btn.dataset.decide === 'approved') await signFlow('office_task', li.dataset.task, 'office_owner');
       await api.rpc('office_decide', { p_id: li.dataset.task, p_decision: btn.dataset.decide, p_note: $('.of-note', li)?.value || null });
       toast(btn.dataset.decide === 'approved' ? 'تمت الموافقة' : 'تم الرفض');
       renderOffice(el);
     } catch (err) { btn.disabled = false; toast(errorText(err), 'error'); }
-  });
+  };
+  el.addEventListener('click', el._ofClick);
 
   const f = $('.of-form', el);
   if (f) {

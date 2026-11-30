@@ -65,7 +65,10 @@ with sync_playwright() as p:
             ok(sql("select agent||'|'||status from office_tasks where title like 'السيارة P1%'") == 'oil|new', 'task saved: oil, new')
             # موافق
             g.fill('[data-needs] .of-note', 'تمام')
-            g.click('[data-needs] [data-decide=approved]'); g.wait_for_timeout(1500)
+            g.click('[data-needs] [data-decide=approved]'); g.wait_for_selector('.sg-modal canvas')   # التوقيع الموحد عند الموافقة
+            bx = g.locator('.sg-modal canvas').bounding_box(); g.mouse.move(bx['x'] + 40, bx['y'] + 120); g.mouse.down(); g.mouse.move(bx['x'] + 160, bx['y'] + 60, steps=5); g.mouse.move(bx['x'] + 250, bx['y'] + 150, steps=5); g.mouse.up()
+            g.click('.sg-modal [data-ok]'); g.wait_for_timeout(1500)
+            ok(sql("select count(*) from document_signatures where entity_type='office_task' and role='office_owner' and is_active") == '1', 'approve: owner signature saved with the task')
             ok(sql("select status||'|'||decision||'|'||decision_note from office_tasks where title = 'تجديد تأمين تجربة'") == 'working|approved|تمام', 'approve -> working, approved, note saved')
             ok(g.locator('[data-needs] [data-task]').count() == 0, 'needs-you list empty after approval')
         c.close()

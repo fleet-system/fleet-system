@@ -1,5 +1,6 @@
 // خطة تجديد المركبة والمفوض: خمس خطوات بالترتيب لكل سيارة، والمفوّض ملف واحد يُربط بأكثر من سيارة
 import * as api from '../api.js';
+import { signSlot, loadSignatures, bindSignSlots } from '../signature.js';
 import * as data from '../data.js';
 import { html, raw, icon, toast } from '../ui.js';
 import { date, dateTime, num, saMobile, saMobileLocal } from '../fmt.js';
@@ -131,6 +132,7 @@ export async function renderPlan(el, id) {
     api.get('vehicles', { select: 'manufacture_year', id: `eq.${p.vehicle_id}` }).catch(() => []),
   ]);
   document.title = `خطة تجديد ${p.plate_no} — نظام إدارة الأسطول`;
+  const sigs = await loadSignatures('renewal_plan', id);
   const doc = (t) => docs.find((d) => d.doc_type === t);
   const expired = Object.keys(DOC_NAME).filter((t) => doc(t)?.days_left != null && doc(t).days_left < 0);
   const soon = Object.keys(DOC_NAME).filter((t) => doc(t)?.days_left != null && doc(t).days_left >= 0 && doc(t).days_left <= 30);
@@ -197,6 +199,7 @@ export async function renderPlan(el, id) {
       <small class="muted">الملاحظة للاستخدام الداخلي ولا تظهر في تقرير PDF.</small>
     </section>
     <ol class="rn-steps">${raw(steps.map(stepHtml).join(''))}</ol>
+    <section class="panel rn-sign"><div class="tab-head"><h2>التوقيعات</h2></div><div class="signs signs-n pad">${raw(signSlot('renewal_responsible', sigs.renewal_responsible, { entityType: 'renewal_plan', entityId: id }))}${raw(signSlot('renewal_manager', sigs.renewal_manager, { entityType: 'renewal_plan', entityId: id }))}</div></section>
     <p class="muted small center">النظام للمتابعة والتسجيل فقط، ولا ينفّذ أي إجراء حكومي. تأكيد الخطوة يحدّث التاريخ في بطاقة السيارة وملف المفوّض.</p>`;
 
   const reload = () => renderPlan(el, id);
@@ -236,6 +239,7 @@ export async function renderPlan(el, id) {
       },
     });
   };
+  bindSignSlots(el, () => renderPlan(el, id));
   // onclick (لا addEventListener) حتى لا يتكرر المعالج عند إعادة رسم الصفحة
   el.onclick = async (e) => {
     const b = e.target.closest('[data-act]'); if (!b) return;

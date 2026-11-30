@@ -1,5 +1,6 @@
 // نماذج استلام وتسليم السيارات: مسودة ← اعتماد (ينقل المسؤولية) ← طباعة رسمية
 import * as api from '../api.js';
+import { signSlot, loadSignatures, bindSignSlots } from '../signature.js';
 import * as data from '../data.js';
 import { html, raw, icon } from '../ui.js';
 import { label, km, date, dateTime, todayISO } from '../fmt.js';
@@ -112,6 +113,7 @@ async function renderPrint(el, id) {
   if (!h) { el.innerHTML = html`<div class="empty"><h1>النموذج غير موجود</h1></div>`; return; }
   const [v] = await api.get('v_vehicles_overview', { select: '*', id: `eq.${h.vehicle_id}` });
   const row = (k, val) => html`<tr><th>${k}</th><td>${val || '—'}</td></tr>`;
+  const sigs = await loadSignatures('handover', h.id);
   el.innerHTML = html`
     <div class="no-print print-bar"><a class="back" href="#/handovers">${icon('back')}<span>النماذج</span></a>
       <button class="btn btn-primary" onclick="window.print()">${icon('print')}<span>طباعة / حفظ PDF</span></button></div>
@@ -137,11 +139,12 @@ async function renderPrint(el, id) {
         ${row('الهيكل', h.body_condition)}${row('الإطارات', h.tires_condition)}${row('الأنوار', h.lights_condition)}${row('المكيف', h.ac_condition)}
         ${row('الأدوات والمعدات', h.tools_equipment)}${row('الأضرار الموجودة مسبقاً', h.prior_damages)}${row('ملاحظات', h.notes)}
       </table>
-      <div class="signs">
-        <div><span>توقيع المسلِّم</span><b>${h.from_employee_id ? data.employeeName(h.from_employee_id) : ''}</b><i></i></div>
-        <div><span>توقيع المستلِم</span><b>${h.to_employee_id ? data.employeeName(h.to_employee_id) : ''}</b><i></i></div>
-        <div><span>اعتماد الإدارة</span><b class="num">${h.approved_at ? dateTime(h.approved_at) : ''}</b><i></i></div>
+      <div class="signs signs-n">
+        <div><span>توقيع المسلِّم</span><b>${h.from_employee_id ? data.employeeName(h.from_employee_id) : ''}</b>${raw(signSlot('handover_from', sigs.handover_from, { entityType: 'handover', entityId: h.id, title: 'التوقيع' }))}</div>
+        <div><span>توقيع المستلِم</span><b>${h.to_employee_id ? data.employeeName(h.to_employee_id) : ''}</b>${raw(signSlot('handover_to', sigs.handover_to, { entityType: 'handover', entityId: h.id, title: 'التوقيع' }))}</div>
+        <div><span>اعتماد الإدارة</span><b class="num">${h.approved_at ? dateTime(h.approved_at) : ''}</b>${raw(signSlot('handover_mgmt', sigs.handover_mgmt, { entityType: 'handover', entityId: h.id, title: 'التوقيع' }))}</div>
       </div>
       <footer class="off-foot num">طُبع من نظام إدارة الأسطول والمواقع الزراعية — ${date(todayISO())}</footer>
     </article>`;
+  bindSignSlots(el, () => renderPrint(el, id));
 }

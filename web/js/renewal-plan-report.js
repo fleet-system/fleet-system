@@ -1,5 +1,6 @@
 // تقرير خطة تجديد المركبة والمفوض PDF: الخطوات الخمس بحالتها وتواريخها ومن أكّدها (خطة واحدة فقط بالمعرّف)
 import * as api from './api.js';
+import { loadSignatures, signPrintBlock } from './signature.js';
 import { html, raw } from './ui.js';
 import { date, dateTime, todayISO, num } from './fmt.js';
 import { saveBlob } from './xlsx.js';
@@ -24,6 +25,7 @@ export async function planReport(id) {
     api.get('v_renewal_steps', { select: '*', plan_id: `eq.${id}`, order: 'step_no' }),
   ]);
   if (!p) throw new Error('الخطة غير موجودة.');
+  const sigs = await loadSignatures('renewal_plan', id);
   if (steps.some((s) => s.plan_id !== id)) throw new Error('بيانات غير مطابقة للخطة — أُلغي التقرير.');
   // معلومات السيارة الكاملة (من ملف هذه السيارة فقط بالمعرّف، مثل تقرير تجديد المركبة)
   const vd = await loadRenewalData(p.vehicle_id);
@@ -73,7 +75,7 @@ export async function planReport(id) {
     </table></div>
     ${raw(vm.sections.filter(([k]) => VEH_PARTS.includes(k)).map(([k, t, rows]) => html`<div class="rb"><h2>${k === 'vehicle' ? `معلومات السيارة الكاملة — ${t}` : t}</h2><table>${raw(rows.map(([k, x]) => row(k, x)).join(''))}</table></div>`).join(''))}
     <div class="rb sub">النظام للمتابعة والتسجيل فقط، ولا ينفّذ أي إجراء حكومي.</div>
-    <div class="rb sign"><div>المسؤول عن التجديد</div><div>المدير المختص</div><div>الختم</div></div>
+    <div class="rb">${signPrintBlock(sigs, ['renewal_responsible', 'renewal_manager'], { extra: ['الختم'] })}</div>
     <div class="rb foot">${COMPANY} — خطة تجديد المركبة ${p.plate_no} — صدر من النظام بتاريخ ${date(todayISO())}</div>
   </div>`);
   let pages;

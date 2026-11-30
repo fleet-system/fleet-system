@@ -9,6 +9,7 @@ import { renderList } from '../listpage.js';
 import { attachmentsDialog, mountAttachments } from '../attachments.js';
 import { notifyRequest } from '../push.js';
 import { maintForm } from './ops.js';
+import { signSlot, loadSignatures, bindSignSlots } from '../signature.js';
 
 const STATUS = Object.entries(LABELS.mr_status);
 const TAG = { new: 't-no_date', pending_supervisor: 't-expiring', approved: 't-valid', in_progress: 't-mr-progress', completed: 't-mr-done', rejected: 't-expired' };
@@ -174,7 +175,7 @@ export async function renderRequests(el, id, params) {
 // ---------------------------------------------------------------------
 // صفحة الطلب = النموذج الرسمي (نفسه يُطبع) + الإجراءات + المرفقات + سجل السيارة
 // ---------------------------------------------------------------------
-export function requestSheet(r, company, history = []) {
+export function requestSheet(r, company, history = [], sigs = {}) {
   const box = (t, v, cls = '') => html`<section class="mr-box ${cls}"><h3>${t}</h3><p>${v || ''}</p></section>`;
   const decided = r.status === 'approved' || r.status === 'in_progress' || r.status === 'completed' || r.status === 'rejected';
   return html`<article class="official mr-sheet">
@@ -196,10 +197,11 @@ export function requestSheet(r, company, history = []) {
     ${box('رأي الفني', r.technician_opinion)}
     ${box('ملاحظات الموقع', r.site_notes)}
     ${raw(r.approval_notes ? String(box(r.status === 'rejected' ? 'سبب الرفض' : 'ملاحظات الاعتماد', r.approval_notes, 'small-box')) : '')}
-    <div class="signs mr-signs">
-      <div><span>مشرف الصيانة</span><b>${r.supervisor_name || ' '}</b><em> </em><small> </small><i></i><small>الاسم والتوقيع</small></div>
-      <div><span>الاعتماد</span><b>${r.approver_name || ' '}</b><em>${decided ? label('mr_status', r.status === 'rejected' ? 'rejected' : 'approved') : 'لم يُعتمد بعد'}</em>
-        <small class="num">${r.decided_at ? dateTime(r.decided_at) : ' '}</small><i></i><small>التوقيع والختم</small></div>
+    <div class="signs signs-n mr-signs">
+      ${raw(signSlot('requester', sigs.requester, { entityType: 'maintenance_request', entityId: r.id }))}
+      <div><span>مشرف الصيانة</span><b>${r.supervisor_name || ' '}</b><em> </em>${raw(signSlot('supervisor', sigs.supervisor, { entityType: 'maintenance_request', entityId: r.id, title: 'التوقيع' }))}</div>
+      <div><span>الاعتماد</span><b>${r.approver_name || ' '}</b><em>${decided ? label('mr_status', r.status === 'rejected' ? 'rejected' : 'approved') : 'لم يُعتمد بعد'}</em>
+        <small class="num">${r.decided_at ? dateTime(r.decided_at) : ' '}</small>${raw(signSlot('approver', sigs.approver, { entityType: 'maintenance_request', entityId: r.id, title: 'التوقيع والختم' }))}</div>
     </div>
     ${raw(history.length ? html`<p class="mr-hist num">طلبات سابقة لهذه السيارة: ${raw(history.slice(0, 5).map((h) => html`${h.request_no} (${date(h.request_date)} · ${label('mr_status', h.status)})`).join('، '))}</p>` : '')}
     <footer class="off-foot num">طُبع من نظام إدارة الأسطول والمواقع الزراعية — ${date(todayISO())}</footer>
@@ -211,6 +213,7 @@ async function renderRequest(el, id, params) {
   try { [r] = await api.get('maintenance_requests', { select: '*', id: `eq.${id}` }); }
   catch (e) { if (needsSql(e)) { el.innerHTML = String(sqlNote); return; } throw e; }
   if (!r) { el.innerHTML = html`<div class="empty"><h1>الطلب غير موجود</h1><a class="btn btn-primary" href="#/requests">طلبات الصيانة</a></div>`; return; }
+  const sigs = await loadSignatures('maintenance_request', r.id);
   const history = r.vehicle_id ? (await api.get('maintenance_requests', { select: 'id,request_no,request_date,status,fault,last_change_date', vehicle_id: `eq.${r.vehicle_id}`, deleted_at: 'is.null', order: 'request_date.desc,request_no.desc' })).filter((h) => h.id !== r.id) : [];
   const company = r.company_id ? data.companyName(r.company_id) : '';
   const { linked, since } = await requestCosts(r);
@@ -237,7 +240,7 @@ async function renderRequest(el, id, params) {
     </div>
     ${raw(archived ? html`<div class="bad-box archived-box no-print">${icon('alert')}<div><b>هذا الطلب في سجل طلبات الصيانة المحذوفة</b> — حُذف من القوائم بتاريخ <span class="num">${dateTime(r.deleted_at)}</span>${r.deleted_by_name ? ` بواسطة ${r.deleted_by_name}` : ''}${r.delete_reason ? ` · السبب: ${r.delete_reason}` : ''}.
       كل بياناته ومرفقاته وفاتورته المرتبطة محفوظة، ولا يظهر في التنبيهات.${raw(api.can('edit') ? html`<div class="btn-row"><button class="btn btn-primary" data-act="restore">${icon('shield')}<span>استرجاع الطلب</span></button></div>` : '')}</div></div>` : '')}
-    ${requestSheet(r, company, history)}
+    ${requestSheet(r, company, history, sigs)}
     <section class="panel no-print mr-track">
       <div class="tab-head"><h2>متابعة الطلب</h2>${mrTag(r.status)}</div>
       <ol class="mr-steps">
@@ -267,6 +270,7 @@ async function renderRequest(el, id, params) {
     try { await api.update('maintenance_requests', { id: `eq.${r.id}` }, { status }); saved(msg); reload(); }
     catch (e) { toast(errorText(e), 'error'); }
   };
+  bindSignSlots(el, reload);
   el.onclick = async (e) => {
     const b = e.target.closest('[data-act]'); if (!b) return;
     const a = b.dataset.act;

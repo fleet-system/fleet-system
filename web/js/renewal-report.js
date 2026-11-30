@@ -1,6 +1,7 @@
 // تقرير تجديد المركبة PDF — من ملف سيارة واحدة فقط (بالرقم الداخلي الثابت id)، عربي من اليمين لليسار، جاهز للطباعة.
 // يُرسم التقرير في المتصفح (لتشكيل الحروف العربية بشكل صحيح) ثم يُحفظ ملف PDF حقيقي باسم يتضمن رقم اللوحة.
 import * as api from './api.js';
+import { loadSignatures, signPrintBlock } from './signature.js';
 import * as data from './data.js';
 import { html, raw } from './ui.js';
 import { date, dateTime, todayISO, num, label } from './fmt.js';
@@ -148,7 +149,7 @@ th{background:#eef2ef;font-size:12px}
 .foot{margin-top:16px;color:#8a938d;font-size:10.5px;text-align:center}
 `;
 
-export function renewalHtml(m, { logo = '', preparedBy = '', now = new Date(), parts = ALL_PARTS } = {}) {
+export function renewalHtml(m, { logo = '', preparedBy = '', now = new Date(), parts = ALL_PARTS, sigs = {} } = {}) {
   const on = (k) => parts.includes(k);
   const row = ([k, x]) => html`<tr><td class="k">${k}</td><td class="${x === NR ? 'nr' : ''}">${x}</td></tr>`;
   return html`<div class="rp" xmlns="http://www.w3.org/1999/xhtml"><style>${raw(CSS)}</style>
@@ -160,7 +161,7 @@ export function renewalHtml(m, { logo = '', preparedBy = '', now = new Date(), p
     ${raw(!on('due') ? '' : html`<div class="rb">${raw(m.due.length ? html`<div class="due"><b>يحتاج إلى تجديد/متابعة:</b> ${m.due.map(([n, iso, s]) => `${n} (${iso ? `${STATE_TEXT[s.key]} — ${date(iso)}` : NR})`).join('، ')}</div>` : '<div class="ok">جميع الوثائق المسجلة سارية لأكثر من 30 يوماً.</div>')}</div>`)}
     ${raw(m.sections.filter(([k]) => on(k)).map(([, t, rows, hist]) => html`<div class="rb"><h2>${t}</h2><table>${raw(rows.map(row).join(''))}</table>
       ${raw(hist ? html`<table><tr><th>تاريخ الفحص</th><th>تاريخ الانتهاء</th><th>الحالة</th></tr>${raw(hist.map(([a, b, c]) => html`<tr><td>${a}</td><td>${b}</td><td>${c}</td></tr>`).join(''))}</table>` : '')}</div>`).join(''))}
-    ${raw(on('sign') ? '<div class="rb sign"><div>المسؤول عن التجديد</div><div>المدير المختص</div><div>الختم</div></div>' : '')}
+    ${raw(on('sign') ? html`<div class="rb">${signPrintBlock(sigs, ['renewal_responsible', 'renewal_manager'], { extra: ['الختم'] })}</div>` : '')}
     <div class="rb foot">${COMPANY} — تقرير تجديد المركبة ${m.plate} — صدر من النظام بتاريخ ${date(todayISO())}</div>
   </div>`;
 }
@@ -247,7 +248,9 @@ export async function renewalReport(id, parts = ALL_PARTS) {
   const d = await loadRenewalData(id);
   const m = renewalModel(d);
   const name = reportFileName(d.v.plate_no);
-  const markup = String(renewalHtml(m, { logo: await dataUrl('logo-mark.png') || await dataUrl('logo.png'), preparedBy: api.currentUser()?.full_name || '', parts }));
+  // التوقيع الموحد: التوقيعات المحفوظة لهذا التقرير تظهر في خانات التوقيع (تُضاف من نافذة اختيار الأقسام)
+  const sigs = parts.includes('sign') ? await loadSignatures('report', `renewal:${d.v.id}`) : {};
+  const markup = String(renewalHtml(m, { logo: await dataUrl('logo-mark.png') || await dataUrl('logo.png'), preparedBy: api.currentUser()?.full_name || '', parts, sigs }));
   let pages;
   try { pages = await renderPages(markup); } catch (e) { printFallback(markup, name); return { name, fallback: true }; }
   const blob = pdfFromJpegs(pages, name.replace(/\.pdf$/, ''));

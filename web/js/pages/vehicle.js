@@ -423,9 +423,10 @@ export async function renderVehicle(el, id, params) {
     if (act === 'renewal-pdf') {
       // اختيار محتوى التقرير قبل التنزيل
       const { renewalReport, REPORT_PARTS } = await import('../renewal-report.js');
+      const sg = await import('../signature.js'); const rk = `renewal:${v.id}`; const rs = await sg.loadSignatures('report', rk);
       const r = await openForm({
         title: 'تقرير تجديد المركبة PDF', submitText: 'تنزيل PDF', draft: false,
-        intro: html`اختر الأقسام التي تريد إدراجها في التقرير. رقم اللوحة <b>${v.plate_no}</b> يظهر دائماً في رأس التقرير وفي اسم الملف.`,
+        intro: html`اختر الأقسام التي تريد إدراجها في التقرير. رقم اللوحة <b>${v.plate_no}</b> يظهر دائماً في رأس التقرير وفي اسم الملف.<div class="signs signs-n" style="margin-top:12px">${raw(sg.signSlot('renewal_responsible', rs.renewal_responsible, { entityType: 'report', entityId: rk, inplace: true }))}${raw(sg.signSlot('renewal_manager', rs.renewal_manager, { entityType: 'report', entityId: rk, inplace: true }))}</div><small class="muted">التوقيعان اختياريان ويظهران في قسم «خانات التوقيع».</small>`,
         fields: REPORT_PARTS.map(([k, t]) => ({ name: `part_${k}`, label: t, type: 'checkbox', full: true })),
         values: Object.fromEntries(REPORT_PARTS.map(([k]) => [`part_${k}`, true])),
         onSubmit: async (val) => {
