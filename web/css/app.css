@@ -938,3 +938,9 @@ a.tabbtn { display: inline-flex; align-items: center; text-decoration: none; }
 @media print { .no-print { display: none !important; } }
 .of-sigd { display: inline-flex; align-items: center; gap: 6px; margin-inline-start: 8px; }
 .of-sigd img { background: #fff; border-radius: 4px; padding: 1px 4px; }
+
+/* أوامر الشراء (1.42) */
+.po-lines td, .po-lines th { text-align: center; }
+.po-lines td:nth-child(2), .po-lines td:last-child { text-align: start; }
+.po-total td { font-weight: 700; background: #F2F4F2; }
+.po-words { background: #FFF6D6; padding: 6px 10px; border-radius: 6px; }

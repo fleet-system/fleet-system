@@ -29,6 +29,7 @@ const MODS = {
   './pages/predict.js': () => import('./pages/predict.js'),
   './pages/office.js': () => import('./pages/office.js'),
   './pages/requests.js': () => import('./pages/requests.js'),
+  './pages/purchase.js': () => import('./pages/purchase.js'),
   './pages/renewal.js': () => import('./pages/renewal.js'),
 };
 const loaded = {};
@@ -77,6 +78,7 @@ FN.renderReports = async (...a) => (await mod('./pages/reports.js')).renderRepor
 FN.renderCosts = async (...a) => (await mod('./pages/costs.js')).renderCosts(...a);
 FN.renderPredict = async (...a) => (await mod('./pages/predict.js')).renderPredict(...a);
 FN.renderOffice = async (...a) => (await mod('./pages/office.js')).renderOffice(...a);
+FN.renderPurchase = async (...a) => (await mod('./pages/purchase.js')).renderPurchase(...a);
 FN.renderRequests = async (...a) => (await mod('./pages/requests.js')).renderRequests(...a);
 FN.requestForm = async (...a) => (await mod('./pages/requests.js')).requestForm(...a);
 FN.renderRenewalList = async (...a) => (await mod('./pages/renewal.js')).renderRenewalList(...a);
@@ -88,7 +90,7 @@ import { saved } from './form.js';
 import { pruneDrafts } from './drafts.js';
 import { registerWorker } from './push.js';
 
-export const VERSION = '1.41';
+export const VERSION = '1.42';
 
 // القائمة الرئيسية (بالترتيب المطلوب). phase = المرحلة التي يُبنى فيها القسم
 export const NAV = [
@@ -102,6 +104,7 @@ export const NAV = [
   { id: 'delegates',   t: 'المفوّضون',                 ic: 'people',    phase: 3, hidden: true },
   { id: 'oil',         t: 'تغيير الزيت',               ic: 'oil',       phase: 4 },
   { id: 'requests',    t: 'طلب صيانة',                 ic: 'wrench',    phase: 4 },
+  { id: 'purchase',    t: 'أوامر الشراء',               ic: 'invoice',   phase: 4 },  // 1.42: توقيع موحد
   { id: 'costs',       t: 'تكاليف الصيانة',             ic: 'invoice',   phase: 4 },  // 1.34: من ملف Excel
   { id: 'predict',     t: 'الصيانة التنبؤية',           ic: 'gauge',     phase: 4 },  // 1.36: توقعات بدون حساسات
   { id: 'accidents',   t: 'الحوادث',                   ic: 'alert',     phase: 4, hidden: true },  // 1.32: مخفي من القائمة بطلب المالك؛ الصفحة والبيانات باقية
@@ -278,6 +281,7 @@ async function route() {
     else if (page === 'oil') await FN.renderOil(el);
     else if (page === 'maintenance') await FN.renderMaintenance(el);
     else if (page === 'requests') await FN.renderRequests(el, id, params);
+    else if (page === 'purchase') await FN.renderPurchase(el, id);
     else if (page === 'accidents') await FN.renderAccidents(el);
     else if (page === 'handovers') await FN.renderHandovers(el, id, params);
     else if (page === 'housing') await FN.renderHousing(el);
