@@ -17,6 +17,7 @@ export function renderList(opts) {
   const opt = (v, t, cur) => html`<option value="${v}" ${raw(String(v) === String(cur) ? 'selected' : '')}>${t}</option>`;
   el.innerHTML = html`
     <div class="page-head row"><h1>${opts.title} <span class="count num">${num(opts.rows.length)}</span></h1>
+      <button class="btn btn-ghost" data-list-csv title="تنزيل الجدول الظاهر (بعد الفلاتر) بصيغة CSV يفتح في Excel">${icon('table')}<span>تصدير CSV</span></button>
       ${raw(opts.onAdd && api.can('create') ? html`<button class="btn btn-primary" data-list-add>${icon('plus')}<span>${opts.addLabel}</span></button>` : '')}</div>
     ${raw(opts.note ? html`<p class="muted note">${opts.note}</p>` : '')}
     <form class="filters wide-filters" onsubmit="return false">
@@ -31,6 +32,7 @@ export function renderList(opts) {
     <div class="list-body"></div>`;
 
   const pager = { limit: PAGE_ROWS };
+  let shown = [];
   const draw = (keep) => {
     if (!keep) pager.limit = PAGE_ROWS;
     const q = st.q.trim().toLowerCase();
@@ -42,6 +44,7 @@ export function renderList(opts) {
         (!st.extra || opts.extraFilter.test(r, st.extra)) &&
         (!q || opts.searchText(r).toLowerCase().includes(q));
     });
+    shown = list;
     const tot = $('.list-total', el);
     if (opts.totalOf) {
       tot.hidden = false;
@@ -60,12 +63,23 @@ export function renderList(opts) {
   f.addEventListener('input', () => { st.q = f.q.value; st.site = f.site.value; st.month = f.month.value; st.year = f.year.value; st.extra = f.extra ? f.extra.value : ''; draw(); });
   el.onclick = async (e) => {
     if (e.target.closest('[data-list-add]')) { await opts.onAdd(); return; }
+    if (e.target.closest('[data-list-csv]')) { csvDownload(opts, shown); return; }
     const b = e.target.closest('[data-row-act]'); if (!b) return;
     const row = opts.rows.find((r) => r.id === b.dataset.id);
     await opts.onAction(b.dataset.rowAct, row);
   };
 }
 renderList.state = {};
+
+// 1.48: تصدير الجدول الظاهر (بعد الفلاتر) إلى CSV؛ UTF-8 مع BOM ليفتح بالعربي سليماً في Excel. الأعمدة هي نفسها الظاهرة فقط.
+const cellText = (v) => { const t = document.createElement('template'); t.innerHTML = String(v ?? ''); return (t.content.textContent || '').replace(/\s+/g, ' ').trim(); };
+const csvCell = (v) => { let s = cellText(v); if (/^[=+\-@]/.test(s)) s = `'${s}`; return `"${s.replace(/"/g, '""')}"`; };  // منع حقن صيغ Excel
+export function csvDownload(opts, rows) {
+  const lines = [opts.columns.map(([t]) => csvCell(t)).join(',')].concat(rows.map((r) => opts.columns.map(([, fn]) => csvCell(fn(r))).join(',')));
+  const blob = new Blob(['\uFEFF' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8' });
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `${opts.title}-${new Date().toISOString().slice(0, 10).replace(/-/g, '')}.csv`;
+  document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+}
 
 // أرشفة سجل (بدل الحذف) مع تأكيد
 export async function archive(table, row, what) {

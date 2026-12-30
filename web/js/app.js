@@ -317,7 +317,7 @@ async function route() {
     else if (nav) await FN.renderUpcoming(el, nav, id);
     else el.innerHTML = html`<div class="empty"><h1>الصفحة غير موجودة</h1><a class="btn btn-primary" href="#/dashboard">الرجوع إلى لوحة التحكم</a></div>`;
   } catch (e) {
-    el.innerHTML = html`<div class="empty error"><h1>تعذر تحميل الصفحة</h1><p>${errorText(e)}</p><button class="btn btn-primary" onclick="location.reload()">إعادة المحاولة</button></div>`;
+    el.innerHTML = html`<div class="empty error" role="alert"><h1>تعذر تحميل الصفحة</h1><p>${errorText(e)}</p><p class="muted small">بياناتك محفوظة ولم يتغير شيء. جرّب مرة ثانية، وإذا استمرت المشكلة ارجع للوحة التحكم.</p><div class="row" style="gap:8px;justify-content:center"><button class="btn btn-primary" onclick="location.reload()">إعادة المحاولة</button><a class="btn btn-ghost" href="#/dashboard">لوحة التحكم</a></div></div>`;
   }
   if (el.isConnected) { host.focus({ preventScroll: true }); window.scrollTo(0, 0); }
 }
