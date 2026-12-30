@@ -1,6 +1,6 @@
 """Vehicle QR codes (1.45): label sheet, single label, QR decodes to the vehicle card link (internal id only, no plate/sensitive data),
 scanning while logged out -> login -> the right card opens. Usage: python3 -I ui_qr.py OUTDIR (fleet_ui reset)"""
-import sys, os, re
+import sys, os, re, subprocess
 import cv2, numpy as np
 from playwright.sync_api import sync_playwright
 OUT = sys.argv[1]; os.makedirs(OUT, exist_ok=True)
@@ -14,10 +14,14 @@ def ctx(b, w=1280):
 def login(g):
     g.wait_for_selector('form.login-card')
     g.fill('input[name=email]', 'admin@test.local'); g.fill('input[name=password]', 'test1234'); g.click('button[type=submit]')
+def sql(q): return subprocess.run(['psql', '-h', '/tmp', '-p', '5433', '-U', 'postgres', '-X', '-q', '-At', '-d', 'fleet_ui', '-c', q], capture_output=True, text=True).stdout.strip()
 def decode(png):
     img = cv2.imdecode(np.frombuffer(png, np.uint8), cv2.IMREAD_COLOR)
     return cv2.QRCodeDetector().detectAndDecode(img)[0]
 
+sql("""insert into personal_custody (source_row, seq_no, entry_date, holder, project, plate_text, vehicle_id, description, movement_type, amount, doc_no) values
+ (2,1,'2026-12-02','حامل أ','مشروع 1','أ ب ج 1234','b0000000-0000-0000-0000-000000000001','زيت وهمي','صرف',120.5,'F-1'),
+ (3,2,'2026-12-03','حامل ب','مشروع 2','د هـ و 5678','b0000000-0000-0000-0000-000000000002','قطع وهمية','صرف',79.5,'F-2')""")
 with sync_playwright() as p:
     b = p.chromium.launch(executable_path=os.environ.get('CHROME_BIN') or None)
     c, g = ctx(b); g.goto(BASE); login(g); g.wait_for_selector('.panels')
@@ -37,6 +41,10 @@ with sync_playwright() as p:
     ok('1234' not in decode(g.locator('.qr-label img').first.screenshot()), 'QR holds no plate number')
     ok('أ ب ج 1234' in g.inner_text('.qr-label'), 'label shows the plate and code in text')
     g.screenshot(path=f'{OUT}/qr-sheet.png', full_page=True)
+    # the car page shows its own custody invoices only (linked directly by vehicle id)
+    g.goto(BASE + '#/vehicles/b0000000-0000-0000-0000-000000000001?tab=costs'); g.wait_for_selector('[data-custody]')
+    t = g.inner_text('[data-panel=costs]')
+    ok('F-1' in t and 'زيت وهمي' in t and 'F-2' not in t, 'car page lists its own custody invoice (F-1) and not another car\'s (F-2)')
     # card button -> single label
     g.goto(BASE + f'#/vehicles/{ids[0]}'); g.wait_for_selector('[data-qr-link]'); g.click('[data-qr-link]'); g.wait_for_selector('.qr-label')
     ok(g.locator('.qr-label').count() == 1 and g.get_attribute('.qr-label', 'data-qr-id') == ids[0], 'card button opens a single label for that vehicle')

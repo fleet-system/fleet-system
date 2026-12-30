@@ -65,6 +65,8 @@ export async function renderVehicle(el, id, params) {
     api.get('v_document_status', { select: 'doc_type,expiry_date,days_left,status,record_id', owner_type: 'eq.employee', owner_id: `eq.${v.current_driver_id}` }),
     sensOk ? api.get('employee_private', { select: 'iqama_no', employee_id: `eq.${v.current_driver_id}` }) : Promise.resolve([]),
   ]) : [[], []];
+  // 1.47: فواتير العهدة الشخصية المرتبطة بهذه السيارة (بيانات مالية: لمن عنده view_sensitive فقط)
+  const cust = v && sensOk ? await api.get('personal_custody', { select: '*', vehicle_id: `eq.${id}`, is_active: 'is.true', order: 'entry_date.desc.nullslast,source_row.desc' }).catch(() => []) : [];
   const vPriv = v && sensOk ? (await api.get('vehicle_private', { select: '*', vehicle_id: `eq.${id}` }).catch(() => []))[0] || {} : {};
   if (!v) { el.innerHTML = html`<div class="empty"><h1>السيارة غير موجودة</h1><a class="btn btn-primary" href="#/vehicles">قائمة السيارات</a></div>`; return; }
   document.title = `${v.code} ${v.plate_no} — نظام إدارة الأسطول`;
@@ -273,7 +275,10 @@ export async function renderVehicle(el, id, params) {
       ${table(['التاريخ', 'النوع', 'المرجع', 'الموقع وقت العملية', 'الإجمالي'], costs.map((c) => [raw(html`<span class="num">${date(c.expense_date)}</span>`), { oil_change: 'تغيير زيت', maintenance: 'صيانة', accident: 'حادث' }[c.category] || c.category, c.ref_no, data.siteName(c.site_id), money(c.total)]), 'لا توجد تكاليف مسجلة لهذه السيارة.')}
       <div class="tab-head xcost-head" data-xcost><h2>تكاليف الصيانة (من Excel)</h2><span class="num strong">${money(xcost.reduce((s, c) => s + Number(c.amount || 0), 0))}</span>
         <a class="link" href="#/costs?vehicle=${v.id}">عرض في «تكاليف الصيانة»</a></div>
-      ${table(['التاريخ', 'النوع', 'البيان', 'رقم الفاتورة', 'المبلغ'], xcost.map((c) => [raw(html`<span class="num">${date(c.line_date)}</span>`), COST_CAT[c.category] || c.category, c.description || '—', c.invoice_no || '—', money(c.amount)]), 'لا توجد تكاليف من ملف Excel لهذه السيارة.')}`,
+      ${table(['التاريخ', 'النوع', 'البيان', 'رقم الفاتورة', 'المبلغ'], xcost.map((c) => [raw(html`<span class="num">${date(c.line_date)}</span>`), COST_CAT[c.category] || c.category, c.description || '—', c.invoice_no || '—', money(c.amount)]), 'لا توجد تكاليف من ملف Excel لهذه السيارة.')}
+      ${raw(sensOk ? html`<div class="tab-head xcost-head" data-custody><h2>فواتير العهدة الشخصية</h2><span class="num strong">${money(cust.filter((c) => !String(c.movement_type || '').includes('استلام')).reduce((s, c) => s + Number(c.amount || 0), 0))}</span>
+        <a class="link" href="#/custody">عرض في «العهدة الشخصية»</a></div>
+      ${table(['التاريخ', 'صاحب العهدة', 'المشروع', 'البيان', 'رقم الفاتورة', 'المبلغ'], cust.filter((c) => !String(c.movement_type || '').includes('استلام')).map((c) => [raw(html`<span class="num">${date(c.entry_date)}</span>`), c.holder || 'غير محدد', c.project || 'غير محدد', c.description || '—', c.doc_no || 'غير محدد', money(c.amount)]), 'لا توجد فواتير عهدة شخصية مرتبطة بهذه السيارة.')}` : '')}`,
     log: html`<div class="tab-head"><h2>سجل التعديلات</h2></div>
       <p class="muted small">كل تغيير على بيانات هذه السيارة محفوظ هنا بقيمته القديمة والجديدة، ولا يُمحى بتعديل لاحق.</p>
       ${raw(historyHtml())}
