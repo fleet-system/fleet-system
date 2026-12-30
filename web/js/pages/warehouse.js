@@ -5,6 +5,7 @@ import { html, raw, icon, toast } from '../ui.js';
 import { num, errorText } from '../fmt.js';
 import { openForm, confirmBox, saved } from '../form.js';
 import qrcode from '../../vendor/qrcode-generator-1.4.4.js';
+import * as ops from './warehouse-ops.js';
 
 export const LOC_TYPES = { section: 'قسم', shelf: 'رف', container: 'حاوية/صندوق', quarantine: 'حجر', damaged: 'تالف' };
 export const UNITS = ['حبة', 'كيس', 'كرتون', 'علبة', 'لتر', 'كجم', 'متر', 'طن', 'رول', 'طقم'];
@@ -99,7 +100,11 @@ export function labelsHtml(list) {
   return html`<div class="wh-labels">${raw(list.map((l) => html`<figure class="wh-label"><img src="${qrSvg(l.code, 5)}" alt="باركود ${l.code}" width="110" height="110"><figcaption><b>${l.title}</b><span class="num" dir="ltr">${l.code}</span>${raw(l.sub ? html`<small>${l.sub}</small>` : '')}</figcaption></figure>`).join(''))}</div>`;
 }
 
-export async function renderWarehouse(el, id) {
+export async function renderWarehouse(el, id, sub) {
+  if (id === 'stock') return ops.renderStock(el);
+  if (id === 'requests') return ops.renderRequests(el, sub);
+  if (id === 'counts') return ops.renderCounts(el, sub);
+  if (id === 'assets') return ops.renderAssets(el, sub);
   const canEdit = api.can('edit');
   let wh, locs, items, cats, companies, sites;
   try {
@@ -165,7 +170,7 @@ export async function renderWarehouse(el, id) {
     const words = st.q.trim().toLowerCase().split(/\s+/).filter(Boolean);
     const rows = items.filter((i) => i.is_active && (!st.cat || i.category_id === st.cat) && words.every((x) => (i.name + ' ' + i.barcode + ' ' + i.item_no).toLowerCase().includes(x)));
     const catName = (cid) => cats.find((c) => c.id === cid)?.name || '—';
-    el.innerHTML = html`<div class="page-head row"><h1>المستودعات والأصناف</h1>
+    el.innerHTML = html`${raw(ops.tabs(''))}<div class="page-head row"><h1>المستودعات والأصناف</h1>
       <div class="btn-row">${raw(canEdit ? html`<button class="btn btn-primary" data-wh="wh-new">${icon('plus')}<span>مستودع جديد</span></button>` : '')}</div></div>
       <section class="panel"><header><h2>المستودعات <span class="count num">${num(active.length)}</span></h2></header>
         ${raw(active.length ? html`<div class="wh-cards">${raw(active.map((x) => html`<a class="wh-card" href="#/warehouse/${x.id}" data-wh-card="${x.id}"><b>${x.name}</b><span class="code num">${x.code}</span><small>${cname(x.company_id)}</small><small>${sname(x.site_id)} · <span class="num">${num(cnt(x.id))}</span> قسم</small></a>`).join(''))}</div>`

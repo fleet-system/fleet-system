@@ -32,6 +32,7 @@ const MODS = {
   './pages/requests.js': () => import('./pages/requests.js'),
   './pages/purchase.js': () => import('./pages/purchase.js'),
   './pages/warehouse.js': () => import('./pages/warehouse.js'),
+  './pages/warehouse-ops.js': () => import('./pages/warehouse-ops.js'),
   './pages/renewal.js': () => import('./pages/renewal.js'),
   './pages/qr.js': () => import('./pages/qr.js'),
 };
@@ -84,6 +85,7 @@ FN.renderPredict = async (...a) => (await mod('./pages/predict.js')).renderPredi
 FN.renderOffice = async (...a) => (await mod('./pages/office.js')).renderOffice(...a);
 FN.renderPurchase = async (...a) => (await mod('./pages/purchase.js')).renderPurchase(...a);
 FN.renderWarehouse = async (...a) => (await mod('./pages/warehouse.js')).renderWarehouse(...a);
+FN.renderFarms = async (...a) => (await mod('./pages/warehouse-ops.js')).renderFarms(...a);
 FN.renderRequests = async (...a) => (await mod('./pages/requests.js')).renderRequests(...a);
 FN.requestForm = async (...a) => (await mod('./pages/requests.js')).requestForm(...a);
 FN.renderQr = async (...a) => (await mod('./pages/qr.js')).renderQr(...a);
@@ -112,6 +114,7 @@ export const NAV = [
   { id: 'oil',         t: 'تغيير الزيت',               ic: 'oil',       phase: 4 },
   { id: 'requests',    t: 'طلب صيانة',                 ic: 'wrench',    phase: 4 },
   { id: 'purchase',    t: 'أوامر الشراء',               ic: 'invoice',   phase: 4 },  // 1.42: توقيع موحد
+  { id: 'farms',       t: 'المزارع',                    ic: 'home',      phase: 4 },  // 1.52: كل مزرعة بسياراتها ومستودعاتها وأصولها وتكلفتها (0040)
   { id: 'warehouse',   t: 'المستودعات',                 ic: 'home',      phase: 4 },  // 1.50: مستودعات وأقسام وأصناف وباركود (0035)
   { id: 'costs',       t: 'تكاليف الصيانة',             ic: 'invoice',   phase: 4 },  // 1.34: من ملف Excel
   { id: 'custody',     t: 'العهدة الشخصية',            ic: 'invoice',   phase: 4, sens: true },  // 1.43: من ورقة عهدة_شخصية، يظهر لمن عنده view_sensitive
@@ -140,7 +143,7 @@ function parseHash() {
   const h = location.hash.replace(/^#\/?/, '');
   const [path, qs] = h.split('?');
   const parts = path.split('/').filter(Boolean);
-  return { page: parts[0] || 'dashboard', id: parts[1], params: new URLSearchParams(qs || '') };
+  return { page: parts[0] || 'dashboard', id: parts[1], sub: parts[2], params: new URLSearchParams(qs || '') };
 }
 
 function shell(user) {
@@ -268,7 +271,7 @@ function setActive(page) {
 }
 
 async function route() {
-  const { page, id, params } = parseHash();
+  const { page, id, sub, params } = parseHash();
   const user = api.currentUser();
   if (!user) return start();
   if (page === 'login') { location.hash = '#/dashboard'; return; }
@@ -299,7 +302,8 @@ async function route() {
     else if (page === 'maintenance') await FN.renderMaintenance(el);
     else if (page === 'requests') await FN.renderRequests(el, id, params);
     else if (page === 'purchase') await FN.renderPurchase(el, id);
-    else if (page === 'warehouse') await FN.renderWarehouse(el, id);
+    else if (page === 'warehouse') await FN.renderWarehouse(el, id, sub);
+    else if (page === 'farms') await FN.renderFarms(el, id);
     else if (page === 'accidents') await FN.renderAccidents(el);
     else if (page === 'handovers') await FN.renderHandovers(el, id, params);
     else if (page === 'housing') await FN.renderHousing(el);
