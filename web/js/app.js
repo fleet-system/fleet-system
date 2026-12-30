@@ -26,6 +26,7 @@ const MODS = {
   './pages/excel.js': () => import('./pages/excel.js'),
   './pages/reports.js': () => import('./pages/reports.js'),
   './pages/costs.js': () => import('./pages/costs.js'),
+  './pages/custody.js': () => import('./pages/custody.js'),
   './pages/predict.js': () => import('./pages/predict.js'),
   './pages/office.js': () => import('./pages/office.js'),
   './pages/requests.js': () => import('./pages/requests.js'),
@@ -75,6 +76,7 @@ FN.renderAudit = async (...a) => (await mod('./pages/audit.js')).renderAudit(...
 FN.renderSettings = async (...a) => (await mod('./pages/settings.js')).renderSettings(...a);
 FN.renderExcel = async (...a) => (await mod('./pages/excel.js')).renderExcel(...a);
 FN.renderReports = async (...a) => (await mod('./pages/reports.js')).renderReports(...a);
+FN.renderCustody = async (...a) => (await mod('./pages/custody.js')).renderCustody(...a);
 FN.renderCosts = async (...a) => (await mod('./pages/costs.js')).renderCosts(...a);
 FN.renderPredict = async (...a) => (await mod('./pages/predict.js')).renderPredict(...a);
 FN.renderOffice = async (...a) => (await mod('./pages/office.js')).renderOffice(...a);
@@ -90,7 +92,7 @@ import { saved } from './form.js';
 import { pruneDrafts } from './drafts.js';
 import { registerWorker } from './push.js';
 
-export const VERSION = '1.42';
+export const VERSION = '1.43';
 
 // القائمة الرئيسية (بالترتيب المطلوب). phase = المرحلة التي يُبنى فيها القسم
 export const NAV = [
@@ -106,6 +108,7 @@ export const NAV = [
   { id: 'requests',    t: 'طلب صيانة',                 ic: 'wrench',    phase: 4 },
   { id: 'purchase',    t: 'أوامر الشراء',               ic: 'invoice',   phase: 4 },  // 1.42: توقيع موحد
   { id: 'costs',       t: 'تكاليف الصيانة',             ic: 'invoice',   phase: 4 },  // 1.34: من ملف Excel
+  { id: 'custody',     t: 'العهدة الشخصية',            ic: 'invoice',   phase: 4, sens: true },  // 1.43: من ورقة عهدة_شخصية، يظهر لمن عنده view_sensitive
   { id: 'predict',     t: 'الصيانة التنبؤية',           ic: 'gauge',     phase: 4 },  // 1.36: توقعات بدون حساسات
   { id: 'accidents',   t: 'الحوادث',                   ic: 'alert',     phase: 4, hidden: true },  // 1.32: مخفي من القائمة بطلب المالك؛ الصفحة والبيانات باقية
   { id: 'handovers',   t: 'استلام وتسليم السيارات',     ic: 'swap',      phase: 4 },
@@ -141,7 +144,7 @@ function shell(user) {
     <div class="layout">
       <aside class="sidebar" aria-label="القائمة الرئيسية">
         <div class="brand"><span class="brand-logo"><img src="logo.png" alt="شعار شركة روى الرمال الزراعية" width="624" height="640"></span><div><b>نظام إدارة الأسطول</b><small>والمواقع الزراعية · الإصدار <span class="num">${VERSION}</span></small></div></div>
-        <nav class="nav">${raw(NAV.filter((n) => !n.hidden && (!n.admin || user.is_admin)).map((n) => navLink(n)).join(''))}</nav>
+        <nav class="nav">${raw(NAV.filter((n) => !n.hidden && (!n.admin || user.is_admin) && (!n.sens || api.can('view_sensitive'))).map((n) => navLink(n)).join(''))}</nav>
         <button class="nav-link signout" data-act="signout">${icon('logout')}<span>تسجيل الخروج</span></button>
       </aside>
 
@@ -179,7 +182,7 @@ function shell(user) {
       <div class="sheet" hidden role="dialog" aria-modal="true" aria-label="كل الأقسام">
         <div class="sheet-panel">
           <div class="sheet-head"><b>كل الأقسام</b><button class="icon-btn" data-act="close-sheet" aria-label="إغلاق">${icon('close')}</button></div>
-          <div class="sheet-grid">${raw(NAV.filter((n) => !n.hidden && (!n.admin || user.is_admin)).map((n) => navLink(n, 'sheet-link')).join(''))}</div>
+          <div class="sheet-grid">${raw(NAV.filter((n) => !n.hidden && (!n.admin || user.is_admin) && (!n.sens || api.can('view_sensitive'))).map((n) => navLink(n, 'sheet-link')).join(''))}</div>
           <button class="btn btn-ghost wide" data-act="signout">${icon('logout')}<span>تسجيل الخروج</span></button>
           <p class="muted small center">الإصدار <span class="num">${VERSION}</span></p>
         </div>
@@ -298,6 +301,7 @@ async function route() {
     else if (page === 'reports') await FN.renderReports(el);
     else if (page === 'predict') await FN.renderPredict(el);
     else if (page === 'office') await FN.renderOffice(el);
+    else if (page === 'custody') await (api.can('view_sensitive') ? FN.renderCustody(el) : (el.innerHTML = html`<div class="empty"><h1>لا تملك صلاحية عرض العهدة الشخصية</h1></div>`));
     else if (page === 'costs') await FN.renderCosts(el, { vehicle: params.get('vehicle') ?? undefined, cat: params.get('cat') ?? undefined });
     else if (nav) await FN.renderUpcoming(el, nav, id);
     else el.innerHTML = html`<div class="empty"><h1>الصفحة غير موجودة</h1><a class="btn btn-primary" href="#/dashboard">الرجوع إلى لوحة التحكم</a></div>`;
