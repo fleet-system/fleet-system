@@ -3,6 +3,7 @@ import * as api from '../api.js';
 import { html, raw, icon, toast, $ } from '../ui.js';
 import { num, money, date, dateTime, todayISO, errorText } from '../fmt.js';
 import { openForm, confirmBox, saved, userError } from '../form.js';
+import qrcode from '../../vendor/qrcode-generator-1.4.4.js';
 import { signSlot, loadSignatures, bindSignSlots } from '../signature.js';
 
 export const PO_COMPANIES = {
@@ -11,6 +12,15 @@ export const PO_COMPANIES = {
 };
 const ST = { draft: 'مسودة', approved: 'معتمد', paid: 'مدفوع' };
 const TAG = { draft: 't-no_date', approved: 't-valid', paid: 't-mr-done' };
+// رسالة واتساب جاهزة: رقم الأمر والمورد والمبلغ SAR (بدون بيانات حساب بنكي، طلب المالك 2026/12/30)
+export function waText(p) {
+  return `أمر شراء ${p.po_no}\nالمورد: ${p.supplier_name}\nالمبلغ: ${Number(p.total).toFixed(2)} SAR`;
+}
+export function waLink(p) { return 'https://wa.me/?text=' + encodeURIComponent(waText(p)); }
+export function waQr(p) {
+  const q = qrcode(0, 'M'); q.addData(waLink(p)); q.make();
+  return q.createDataURL(4, 0);
+}
 const r2 = (x) => Math.round(x * 100) / 100;
 
 // سطر لكل فاتورة: «رقم الفاتورة | التاريخ | البيان | الإجمالي شامل الضريبة 15%»
@@ -77,6 +87,7 @@ export function poSheet(p, sigs = {}) {
       ${raw(signSlot('supervisor', sigs.supervisor, { entityType: 'purchase_order', entityId: p.id, title: 'مسؤول الصيانة' }))}
       ${raw(signSlot('po_approver', sigs.po_approver, { entityType: 'purchase_order', entityId: p.id, title: 'الاعتماد' }))}
     </div>
+    <div class="po-qr"><img src="${waQr(p)}" alt="باركود واتساب" width="120" height="120"></div>
     <footer class="off-foot num">طُبع من نظام إدارة الأسطول والمواقع الزراعية — ${date(todayISO())}</footer>
   </article>`;
 }
@@ -114,6 +125,7 @@ async function renderOrder(el, id) {
     <div class="btn-row">
       ${raw(p.status === 'draft' && canApprove ? html`<button class="btn btn-primary" data-po="approved">${icon('shield')}<span>اعتماد الأمر</span></button>` : '')}
       ${raw(p.status === 'approved' && canPay ? html`<button class="btn btn-primary" data-po="paid">${icon('invoice')}<span>تم السداد</span></button>` : '')}
+      <a class="btn" data-po-wa href="${waLink(p)}" target="_blank" rel="noopener">${icon('send')}<span>إرسال واتساب</span></a>
       <button class="btn" data-po="print">${icon('print')}<span>طباعة / حفظ PDF</span></button></div></div>
     ${poSheet(p, sigs)}`;
   bindSignSlots(el, reload);

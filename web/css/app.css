@@ -944,3 +944,5 @@ a.tabbtn { display: inline-flex; align-items: center; text-decoration: none; }
 .po-lines td:nth-child(2), .po-lines td:last-child { text-align: start; }
 .po-total td { font-weight: 700; background: #F2F4F2; }
 .po-words { background: #FFF6D6; padding: 6px 10px; border-radius: 6px; }
+.po-qr { display: flex; justify-content: center; margin: 14px 0 4px; }
+.po-qr img { image-rendering: pixelated; background: #fff; padding: 4px; }

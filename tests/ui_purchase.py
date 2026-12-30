@@ -43,6 +43,9 @@ with sync_playwright() as p:
     ok(g.locator('[data-sign-role]').count() == 0 and g.locator('.sg-pad.filled img').count() == 2, 'signatures shown, no add buttons left')
     g.click('[data-po=paid]'); g.wait_for_selector('.modal [data-yes]'); g.click('.modal [data-yes]'); g.wait_for_timeout(1000)
     ok(sql("select status from purchase_orders") == 'paid', 'paid')
+    href = g.get_attribute('[data-po-wa]', 'href') or ''
+    ok(href.startswith('https://wa.me/?text=') and 'PO-000001' in href and '320.00' in href and 'SAR' in href, 'WhatsApp link has order no, amount SAR')
+    ok(g.locator('.po-qr img').count() == 1 and 'sg-' not in href and 'IBAN' not in href, 'QR present, no bank data in message')
     g.screenshot(path=f'{OUT}/po-desktop.png', full_page=True); c.close()
     # permissions (server)
     r = sqle(f"set request.jwt.claim.sub='{VIEWER}'; select po_create('rawa', current_date, 'x', null, null, null, '[{{\"inv\":\"1\",\"net\":1,\"vat\":0.15,\"total\":1.15}}]'::jsonb)")
