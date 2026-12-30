@@ -1,0 +1,9 @@
+/* المستودعات (1.45) */
+.wh-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px; padding: 12px; }
+.wh-card { display: flex; flex-direction: column; gap: 4px; padding: 14px; border-radius: 14px; border: 1px solid var(--line, #ddd); text-decoration: none; color: inherit; }
+.wh-card:hover { border-color: #0a7d5a; }
+.wh-labels { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 10px; padding: 12px; }
+.wh-label { display: flex; gap: 8px; align-items: center; margin: 0; padding: 8px; border: 1px dashed #999; border-radius: 8px; background: #fff; color: #111; break-inside: avoid; }
+.wh-label img { width: 96px; height: 96px; image-rendering: pixelated; }
+.wh-label figcaption { display: flex; flex-direction: column; gap: 2px; font-size: 12px; word-break: break-all; }
+@media print { .wh-card, .wh-cards { display: none; } .wh-labels { grid-template-columns: repeat(3, 1fr); padding: 0; } }
