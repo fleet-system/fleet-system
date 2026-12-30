@@ -946,3 +946,11 @@ a.tabbtn { display: inline-flex; align-items: center; text-decoration: none; }
 .po-words { background: #FFF6D6; padding: 6px 10px; border-radius: 6px; }
 .po-qr { display: flex; justify-content: center; margin: 14px 0 4px; }
 .po-qr img { image-rendering: pixelated; background: #fff; padding: 4px; }
+
+/* 1.45: ملصقات باركود السيارات */
+.qr-sheet { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 12px; }
+.qr-label { display: flex; flex-direction: column; align-items: center; gap: 2px; text-align: center; padding: 10px; border: 1px dashed #999; border-radius: 8px; background: #fff; color: #111; break-inside: avoid; page-break-inside: avoid; }
+.qr-label img { image-rendering: pixelated; }
+.qr-plate { font-size: 1.1rem; }
+.qr-type { color: #444; }
+@media print { .qr-sheet { grid-template-columns: repeat(3, 1fr); gap: 8px; } .qr-label { border-color: #888; } }

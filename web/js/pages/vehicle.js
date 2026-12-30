@@ -323,6 +323,7 @@ export async function renderVehicle(el, id, params) {
         <button class="btn" data-act="hand">${icon('swap')}<span>نموذج استلام أو تسليم</span></button>` : '')}
         <button class="btn" data-tab="files">${icon('invoice')}<span>الفواتير والصور</span></button>
         <button class="btn" data-act="print">${icon('print')}<span>طباعة ملف السيارة</span></button>
+        <a class="btn" href="#/qr/${id}" data-qr-link>${icon('print')}<span>باركود السيارة</span></a>
         <button class="btn" data-act="renewal-pdf">${icon('print')}<span>تقرير تجديد المركبة PDF</span></button>
         <button class="btn" ${soon(7)}>${icon('table')}<span>تصدير إلى Excel</span></button>
         ${raw(canEdit ? html`<button class="btn btn-danger-soft" data-act="archive">${icon('close')}<span>حذف البطاقة إلى السجل</span></button>` : '')}

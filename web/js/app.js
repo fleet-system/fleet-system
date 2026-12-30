@@ -32,6 +32,7 @@ const MODS = {
   './pages/requests.js': () => import('./pages/requests.js'),
   './pages/purchase.js': () => import('./pages/purchase.js'),
   './pages/renewal.js': () => import('./pages/renewal.js'),
+  './pages/qr.js': () => import('./pages/qr.js'),
 };
 const loaded = {};
 // فشل تحميل ملف الصفحة (انقطاع الإنترنت) = رسالة الاتصال المعتادة، ويُعاد المحاولة في المرة التالية
@@ -83,6 +84,7 @@ FN.renderOffice = async (...a) => (await mod('./pages/office.js')).renderOffice(
 FN.renderPurchase = async (...a) => (await mod('./pages/purchase.js')).renderPurchase(...a);
 FN.renderRequests = async (...a) => (await mod('./pages/requests.js')).renderRequests(...a);
 FN.requestForm = async (...a) => (await mod('./pages/requests.js')).requestForm(...a);
+FN.renderQr = async (...a) => (await mod('./pages/qr.js')).renderQr(...a);
 FN.renderRenewalList = async (...a) => (await mod('./pages/renewal.js')).renderRenewalList(...a);
 FN.renderPlan = async (...a) => (await mod('./pages/renewal.js')).renderPlan(...a);
 FN.renderDelegates = async (...a) => (await mod('./pages/renewal.js')).renderDelegates(...a);
@@ -92,7 +94,7 @@ import { saved } from './form.js';
 import { pruneDrafts } from './drafts.js';
 import { registerWorker } from './push.js';
 
-export const VERSION = '1.45';
+export const VERSION = '1.46';
 
 // القائمة الرئيسية (بالترتيب المطلوب). phase = المرحلة التي يُبنى فيها القسم
 export const NAV = [
@@ -102,6 +104,7 @@ export const NAV = [
   { id: 'vehicles',    t: 'السيارات',                  ic: 'car',       phase: 3 },
   { id: 'employees',   t: 'الموظفون',                  ic: 'people',    phase: 3, hidden: true },  // مخفي من القائمة فقط؛ الصفحة والبيانات باقية وتُفتح من ملف السيارة
   { id: 'documents',   t: 'الوثائق والتنبيهات',        ic: 'doc',       phase: 3 },
+  { id: 'qr',          t: 'باركود السيارات',          ic: 'car',       phase: 3, hidden: true },  // تُفتح من السيارات وبطاقة السيارة
   { id: 'renewal',     t: 'خطة تجديد المركبة والمفوض', ic: 'doc',       phase: 3, hidden: true },  // تُفتح من لوحة التحكم ← وثائق السيارات
   { id: 'delegates',   t: 'المفوّضون',                 ic: 'people',    phase: 3, hidden: true },
   { id: 'oil',         t: 'تغيير الزيت',               ic: 'oil',       phase: 4 },
@@ -279,6 +282,7 @@ async function route() {
     else if (page === 'vehicles') await (id ? FN.renderVehicle(el, id, params) : FN.renderVehicles(el, params));
     else if (page === 'employees') await (id ? FN.renderEmployee(el, id, params) : FN.renderEmployees(el));
     else if (page === 'documents') await FN.renderDocuments(el);
+    else if (page === 'qr') await FN.renderQr(el, id);
     else if (page === 'renewal') await (id ? FN.renderPlan(el, id) : FN.renderRenewalList(el, params));
     else if (page === 'delegates') await FN.renderDelegates(el, id);
     else if (page === 'oil') await FN.renderOil(el);

@@ -435,6 +435,7 @@ export async function renderVehicles(el, params = new URLSearchParams()) {
   el.innerHTML = html`
     <div class="page-head row">
       <h1>السيارات <span class="count num">${num(rows.length)}</span></h1>
+      <a class="btn" href="#/qr">${icon('print')}<span>ملصقات الباركود</span></a>
       ${raw(api.can('create') ? html`<button class="btn btn-primary" data-act="new">${icon('plus')}<span>إضافة سيارة</span></button>` : '')}
     </div>
     <form class="filters wide-filters" onsubmit="return false">

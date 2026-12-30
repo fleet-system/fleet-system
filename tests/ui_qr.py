@@ -1,0 +1,54 @@
+"""Vehicle QR codes (1.45): label sheet, single label, QR decodes to the vehicle card link (internal id only, no plate/sensitive data),
+scanning while logged out -> login -> the right card opens. Usage: python3 -I ui_qr.py OUTDIR (fleet_ui reset)"""
+import sys, os, re
+import cv2, numpy as np
+from playwright.sync_api import sync_playwright
+OUT = sys.argv[1]; os.makedirs(OUT, exist_ok=True)
+BASE = 'http://localhost:8787/'
+problems, passed = [], []
+def ok(c, m): (passed if c else problems).append(m)
+def ctx(b, w=1280):
+    c = b.new_context(viewport={'width': w, 'height': 900}, device_scale_factor=2, locale='ar-SA', timezone_id='Asia/Riyadh')
+    g = c.new_page(); g.route('**/fonts.googleapis.com/**', lambda r: r.abort())
+    g.on('pageerror', lambda e: problems.append(f'page error: {e}')); return c, g
+def login(g):
+    g.wait_for_selector('form.login-card')
+    g.fill('input[name=email]', 'admin@test.local'); g.fill('input[name=password]', 'test1234'); g.click('button[type=submit]')
+def decode(png):
+    img = cv2.imdecode(np.frombuffer(png, np.uint8), cv2.IMREAD_COLOR)
+    return cv2.QRCodeDetector().detectAndDecode(img)[0]
+
+with sync_playwright() as p:
+    b = p.chromium.launch(executable_path=os.environ.get('CHROME_BIN') or None)
+    c, g = ctx(b); g.goto(BASE); login(g); g.wait_for_selector('.panels')
+    g.goto(BASE + '#/vehicles'); g.wait_for_selector('a[href="#/qr"]')
+    ok(g.locator('a[href="#/qr"]').count() == 1, 'vehicles list has «ملصقات الباركود»')
+    g.click('a[href="#/qr"]'); g.wait_for_selector('.qr-label')
+    n = g.locator('.qr-label').count()
+    ok(n >= 3, f'sheet shows a label per vehicle ({n})')
+    ids = g.eval_on_selector_all('.qr-label', 'els => els.map(e => e.dataset.qrId)')
+    ok(len(set(ids)) == n, 'one unique id per label')
+    # each QR decodes to its own card link, nothing else
+    bad = 0
+    for i in range(n):
+        d = decode(g.locator('.qr-label img').nth(i).screenshot())
+        if d != f'{BASE}#/vehicles/{ids[i]}': bad += 1; problems.append(f'QR {i} decoded as {d!r}')
+    ok(bad == 0, 'every QR decodes to #/vehicles/<its own id>')
+    ok('1234' not in decode(g.locator('.qr-label img').first.screenshot()), 'QR holds no plate number')
+    ok('أ ب ج 1234' in g.inner_text('.qr-label'), 'label shows the plate and code in text')
+    g.screenshot(path=f'{OUT}/qr-sheet.png', full_page=True)
+    # card button -> single label
+    g.goto(BASE + f'#/vehicles/{ids[0]}'); g.wait_for_selector('[data-qr-link]'); g.click('[data-qr-link]'); g.wait_for_selector('.qr-label')
+    ok(g.locator('.qr-label').count() == 1 and g.get_attribute('.qr-label', 'data-qr-id') == ids[0], 'card button opens a single label for that vehicle')
+    url = decode(g.locator('.qr-label img').screenshot()); c.close()
+    # scan while logged out -> login -> the card of that vehicle
+    c, m = ctx(b, 390); m.goto(url); login(m); m.wait_for_selector('.tabs')
+    ok(m.url.endswith(f'#/vehicles/{ids[0]}') and 'VEH-0001' in m.inner_text('h1'), 'scan -> login -> opens the right vehicle card (VEH-0001)')
+    ok(m.evaluate('document.documentElement.scrollWidth <= window.innerWidth + 1'), 'no horizontal scroll on mobile')
+    m.screenshot(path=f'{OUT}/qr-scan-mobile.png'); c.close()
+    c, m = ctx(b, 390); m.goto(BASE + '#/qr'); login(m); m.wait_for_selector('.qr-label')
+    ok(m.evaluate('document.documentElement.scrollWidth <= window.innerWidth + 1'), 'sheet fits mobile width'); c.close(); b.close()
+print(f'PASS {len(passed)}')
+for x in passed: print('  ok  ', x)
+print(f'FAIL {len(problems)}')
+for x in problems: print('  FAIL', x)
