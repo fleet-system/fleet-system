@@ -1,0 +1,23 @@
+/* 1.48: صفحة مستقلة لكل سيارة (car.html?v=<المعرّف>) يفتحها باركودها، بدون قوائم الموقع */
+.car-body { background: #f3efe9; color: #1d2a24; min-height: 100vh; font-family: 'Readex Pro', Tahoma, sans-serif; margin: 0; }
+.car-wrap { max-width: 860px; margin: 0 auto; padding: 14px 14px 40px; }
+.car-top { display: flex; align-items: center; gap: 12px; background: #1E4636; color: #fff; border-radius: 16px; padding: 14px 16px; }
+.car-top img { width: 46px; height: 46px; object-fit: contain; background: #fff; border-radius: 10px; padding: 3px; }
+.car-top h1 { margin: 0; font-size: 1.35rem; }
+.car-top small { opacity: .85; display: block; }
+.car-sum { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin: 12px 0; }
+.car-sum div { background: #fff; border-radius: 14px; padding: 10px 12px; box-shadow: 0 1px 4px rgba(0,0,0,.08); }
+.car-sum b { display: block; font-size: 1.15rem; margin-top: 2px; }
+.car-sec { background: #fff; border-radius: 16px; padding: 12px 14px; margin: 12px 0; box-shadow: 0 1px 4px rgba(0,0,0,.08); }
+.car-sec h2 { font-size: 1.05rem; margin: 0 0 8px; color: #1E4636; }
+.car-kv { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 6px 14px; margin: 0; }
+.car-kv div { border-bottom: 1px dashed #ddd; padding: 4px 0; }
+.car-kv dt { font-size: .8rem; color: #667; } .car-kv dd { margin: 0; font-weight: 600; }
+.car-tbl { width: 100%; border-collapse: collapse; font-size: .9rem; }
+.car-tbl th, .car-tbl td { text-align: right; padding: 6px 4px; border-bottom: 1px solid #eee; vertical-align: top; }
+.car-tbl-wrap { overflow-x: auto; }
+.car-empty { color: #889; font-size: .9rem; margin: 4px 0; }
+.car-login { max-width: 380px; margin: 12vh auto; background: #fff; border-radius: 18px; padding: 20px; box-shadow: 0 4px 18px rgba(0,0,0,.12); }
+.car-login input { width: 100%; box-sizing: border-box; margin: 4px 0 10px; }
+.car-err { color: #b3261e; }
+.car-foot { text-align: center; color: #778; font-size: .8rem; margin-top: 16px; }
