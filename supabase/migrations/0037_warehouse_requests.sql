@@ -1,7 +1,7 @@
 -- 0037: warehouse issue requests (owner request 2026/12/30). Draft -> submitted -> approved/rejected -> issued -> received (or cancelled).
 --  * Anyone with 'create' files a request; approval needs approve_maintenance (self approval only by admin).
 --  * Issue = posted to the ledger through _wh_post (ref_type 'request'), only from non-excluded locations of the request's warehouse.
---  * Issue needs the keeper signature (wh_issue / wh_issuer) and receipt the receiver signature (wh_receipt / requester),
+--  * Issue needs the keeper signature (entity other, id wh_issue:<request id>, role wh_issuer) and receipt the receiver signature (entity other, id wh_receipt:<request id>, role requester),
 --    both through the existing add_signature(); signature_role_allowed is NOT changed.
 --  * Every step is written to the append only wh_request_events. Nothing is deleted. ASCII only. Safe to run again.
 create sequence if not exists wh_request_no_seq;
@@ -143,7 +143,7 @@ begin
   if r.id is null then raise exception 'NOT_FOUND'; end if;
   if r.status <> 'approved' then raise exception 'NOT_APPROVED'; end if;
   if jsonb_typeof(coalesce(p_picks, '[]'::jsonb)) <> 'array' or jsonb_array_length(coalesce(p_picks, '[]'::jsonb)) = 0 then raise exception 'NO_PICKS'; end if;
-  if not exists (select 1 from document_signatures where entity_type = 'wh_issue' and entity_id = p_id::text and role = 'wh_issuer' and is_active) then
+  if not exists (select 1 from document_signatures where entity_type = 'other' and entity_id = 'wh_issue:' || p_id::text and role = 'wh_issuer' and is_active) then
     raise exception 'ISSUER_SIGNATURE_REQUIRED';
   end if;
   for k in select * from jsonb_array_elements(p_picks) loop
@@ -172,7 +172,7 @@ begin
   if r.id is null then raise exception 'NOT_FOUND'; end if;
   if r.requester_id is distinct from auth.uid() and not (is_admin() or _wh_can_write()) then raise exception 'PERMISSION_DENIED' using errcode = '42501'; end if;
   if r.status <> 'issued' then raise exception 'NOT_ISSUED'; end if;
-  if not exists (select 1 from document_signatures where entity_type = 'wh_receipt' and entity_id = p_id::text and role = 'requester' and is_active) then
+  if not exists (select 1 from document_signatures where entity_type = 'other' and entity_id = 'wh_receipt:' || p_id::text and role = 'requester' and is_active) then
     raise exception 'RECEIVER_SIGNATURE_REQUIRED';
   end if;
   update wh_requests set status = 'received', received_by = auth.uid(), received_at = now(), updated_at = now() where id = p_id returning * into r;

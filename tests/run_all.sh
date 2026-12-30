@@ -20,6 +20,12 @@ note "warehouse rules (warehouse_db_tests.sql): PASS $n, FAIL $err"
 bash reset_ui_db.sh >/dev/null
 n=$(psql -d fleet_ui -X -f warehouse_ledger_tests.sql 2>&1 | tee "$OUT/warehouse_ledger.log" | grep -c 'PASS:'); err=$(grep -c 'ERROR' "$OUT/warehouse_ledger.log")
 note "warehouse ledger (warehouse_ledger_tests.sql): PASS $n, FAIL $err"
+bash reset_ui_db.sh >/dev/null
+n=$(psql -d fleet_ui -X -f warehouse_requests_tests.sql 2>&1 | tee "$OUT/warehouse_requests_tests.log" | grep -c 'PASS:'); err=$(grep -c 'ERROR' "$OUT/warehouse_requests_tests.log")
+note "warehouse requests (warehouse_requests_tests.sql): PASS $n, FAIL $err"
+bash reset_ui_db.sh >/dev/null
+n=$(psql -d fleet_ui -X -f warehouse_counts_assets_tests.sql 2>&1 | tee "$OUT/warehouse_counts_assets_tests.log" | grep -c 'PASS:'); err=$(grep -c 'ERROR' "$OUT/warehouse_counts_assets_tests.log")
+note "warehouse counts and assets (warehouse_counts_assets_tests.sql): PASS $n, FAIL $err"
 for tz in UTC America/New_York Asia/Riyadh Pacific/Kiritimati; do note "$(TZ=$tz node unit_js.mjs | head -1)"; done
 
 for t in ui_check ui_phase3 ui_phase4 ui_phase5 ui_phase6 ui_phase7 ui_requests ui_freetext ui_nav ui_mobile_field ui_persistence ui_vehicle_card ui_backup ui_insurance_owner ui_vehicle_admin ui_logo ui_request_archive ui_vehicle_auth ui_excel_link ui_vehicle_owners ui_dashboard_status ui_dashboard_docs ui_renewal_pdf ui_renewal_plan ui_excel_renewal ui_push ui_command ui_costs ui_custody ui_custody_add ui_predict ui_office ui_lazy ui_request_costs ui_signatures ui_purchase ui_warehouse ui_qr custody_sync_test ui_a11y robust_ui; do

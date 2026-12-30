@@ -4741,3 +4741,594 @@ revoke execute on function backup_table_list() from public, anon;
 alter function public.backup_table_list() set search_path = public;
 
 select 'WAREHOUSE_LEDGER_OK' as result;
+
+-- ===== 0037_warehouse_requests.sql =====
+-- 0037: warehouse issue requests (owner request 2026/12/30). Draft -> submitted -> approved/rejected -> issued -> received (or cancelled).
+--  * Anyone with 'create' files a request; approval needs approve_maintenance (self approval only by admin).
+--  * Issue = posted to the ledger through _wh_post (ref_type 'request'), only from non-excluded locations of the request's warehouse.
+--  * Issue needs the keeper signature (wh_issue / wh_issuer) and receipt the receiver signature (wh_receipt / requester),
+--    both through the existing add_signature(); signature_role_allowed is NOT changed.
+--  * Every step is written to the append only wh_request_events. Nothing is deleted. ASCII only. Safe to run again.
+create sequence if not exists wh_request_no_seq;
+create table if not exists wh_requests (
+  id           uuid primary key default gen_random_uuid(),
+  request_no   text not null unique default ('RQ-' || lpad(nextval('wh_request_no_seq')::text, 6, '0')),
+  warehouse_id uuid not null references wh_warehouses(id),
+  site_id      uuid references sites(id),
+  vehicle_id   uuid references vehicles(id),
+  purpose      text,
+  needed_date  date,
+  status       text not null default 'draft' check (status in ('draft','submitted','approved','rejected','issued','received','cancelled')),
+  requester_id uuid default auth.uid(),
+  requester_name text,
+  decided_by   uuid, decided_at timestamptz, decision_note text,
+  issued_by    uuid, issued_at timestamptz,
+  received_by  uuid, received_at timestamptz,
+  cancel_reason text,
+  created_at   timestamptz not null default now(),
+  updated_at   timestamptz not null default now()
+);
+create table if not exists wh_request_lines (
+  id          uuid primary key default gen_random_uuid(),
+  request_id  uuid not null references wh_requests(id),
+  item_id     uuid not null references wh_items(id),
+  qty_requested numeric(14,3) not null check (qty_requested > 0),
+  qty_approved  numeric(14,3) check (qty_approved is null or qty_approved >= 0),
+  qty_issued    numeric(14,3) not null default 0 check (qty_issued >= 0),
+  unique (request_id, item_id)
+);
+create table if not exists wh_request_events (
+  id         uuid primary key default gen_random_uuid(),
+  request_id uuid not null references wh_requests(id),
+  at         timestamptz not null default now(),
+  actor_id   uuid default auth.uid(),
+  actor_name text,
+  action     text not null,
+  note       text
+);
+create index if not exists wh_requests_status_idx on wh_requests(status, warehouse_id);
+create index if not exists wh_request_lines_req_idx on wh_request_lines(request_id);
+create index if not exists wh_request_events_req_idx on wh_request_events(request_id, at);
+do $$ begin
+  if not exists (select 1 from pg_trigger where tgname = 'wh_ev_immutable' and tgrelid = 'wh_request_events'::regclass) then
+    create trigger wh_ev_immutable before update or delete on wh_request_events for each row execute function _wh_immutable();
+  end if;
+end $$;
+select _wh_secure_table('wh_requests');
+select _wh_secure_table('wh_request_lines');
+select _wh_secure_table('wh_request_events');
+
+create or replace function _wh_actor_name() returns text language sql stable security definer set search_path = public as $$
+  select coalesce((select full_name from profiles where user_id = auth.uid() and is_active), 'unknown')
+$$;
+revoke execute on function _wh_actor_name() from public, anon, authenticated;
+
+create or replace function _wh_req_event(p_req uuid, p_action text, p_note text) returns void language sql security definer set search_path = public as $$
+  insert into wh_request_events (request_id, actor_name, action, note) values (p_req, _wh_actor_name(), p_action, p_note)
+$$;
+revoke execute on function _wh_req_event(uuid, text, text) from public, anon, authenticated;
+
+-- create or edit a draft; p_lines = [{"item_id":"...","qty":2}]
+create or replace function wh_request_save(p_id uuid, p_warehouse uuid, p_site uuid, p_vehicle uuid, p_purpose text, p_needed date, p_lines jsonb)
+returns wh_requests language plpgsql security definer set search_path = public as $$
+declare r wh_requests; l jsonb; n int := 0;
+begin
+  if not (is_admin() or has_perm('create')) then raise exception 'PERMISSION_DENIED' using errcode = '42501'; end if;
+  if jsonb_typeof(coalesce(p_lines, '[]'::jsonb)) <> 'array' then raise exception 'BAD_LINES'; end if;
+  if not exists (select 1 from wh_warehouses where id = p_warehouse and is_active) then raise exception 'WAREHOUSE_NOT_FOUND'; end if;
+  if p_id is null then
+    insert into wh_requests (warehouse_id, site_id, vehicle_id, purpose, needed_date, requester_name)
+    values (p_warehouse, p_site, p_vehicle, nullif(trim(p_purpose), ''), p_needed, _wh_actor_name()) returning * into r;
+    perform _wh_req_event(r.id, 'create', null);
+  else
+    select * into r from wh_requests where id = p_id for update;
+    if r.id is null then raise exception 'NOT_FOUND'; end if;
+    if r.status <> 'draft' then raise exception 'NOT_DRAFT'; end if;
+    if r.requester_id is distinct from auth.uid() and not is_admin() then raise exception 'PERMISSION_DENIED' using errcode = '42501'; end if;
+    update wh_requests set warehouse_id = p_warehouse, site_id = p_site, vehicle_id = p_vehicle, purpose = nullif(trim(p_purpose), ''),
+           needed_date = p_needed, updated_at = now() where id = p_id returning * into r;
+    delete from wh_request_lines where request_id = r.id;
+  end if;
+  for l in select * from jsonb_array_elements(coalesce(p_lines, '[]'::jsonb)) loop
+    if not exists (select 1 from wh_items where id = (l->>'item_id')::uuid and is_active) then raise exception 'ITEM_NOT_FOUND'; end if;
+    insert into wh_request_lines (request_id, item_id, qty_requested) values (r.id, (l->>'item_id')::uuid, (l->>'qty')::numeric)
+    on conflict (request_id, item_id) do update set qty_requested = wh_request_lines.qty_requested + excluded.qty_requested;
+    n := n + 1;
+  end loop;
+  return r;
+end $$;
+
+create or replace function wh_request_submit(p_id uuid) returns wh_requests language plpgsql security definer set search_path = public as $$
+declare r wh_requests;
+begin
+  select * into r from wh_requests where id = p_id for update;
+  if r.id is null then raise exception 'NOT_FOUND'; end if;
+  if r.requester_id is distinct from auth.uid() and not is_admin() then raise exception 'PERMISSION_DENIED' using errcode = '42501'; end if;
+  if r.status <> 'draft' then raise exception 'NOT_DRAFT'; end if;
+  if not exists (select 1 from wh_request_lines where request_id = p_id) then raise exception 'NO_LINES'; end if;
+  update wh_requests set status = 'submitted', updated_at = now() where id = p_id returning * into r;
+  perform _wh_req_event(p_id, 'submit', null);
+  return r;
+end $$;
+
+-- p_lines optional: [{"line_id":"...","qty":1}] to approve less than requested
+create or replace function wh_request_decide(p_id uuid, p_approve boolean, p_note text, p_lines jsonb default null)
+returns wh_requests language plpgsql security definer set search_path = public as $$
+declare r wh_requests; l jsonb;
+begin
+  if not (is_admin() or has_perm_text('approve_maintenance')) then raise exception 'PERMISSION_DENIED' using errcode = '42501'; end if;
+  select * into r from wh_requests where id = p_id for update;
+  if r.id is null then raise exception 'NOT_FOUND'; end if;
+  if r.status <> 'submitted' then raise exception 'NOT_SUBMITTED'; end if;
+  if r.requester_id = auth.uid() and not is_admin() then raise exception 'SELF_APPROVAL_NOT_ALLOWED'; end if;
+  if not p_approve and coalesce(trim(p_note), '') = '' then raise exception 'REASON_REQUIRED'; end if;
+  if p_approve then
+    update wh_request_lines set qty_approved = qty_requested where request_id = p_id;
+    if p_lines is not null then
+      for l in select * from jsonb_array_elements(p_lines) loop
+        update wh_request_lines set qty_approved = least((l->>'qty')::numeric, qty_requested)
+         where id = (l->>'line_id')::uuid and request_id = p_id;
+      end loop;
+    end if;
+    if not exists (select 1 from wh_request_lines where request_id = p_id and qty_approved > 0) then raise exception 'NOTHING_APPROVED'; end if;
+  end if;
+  update wh_requests set status = case when p_approve then 'approved' else 'rejected' end, decided_by = auth.uid(), decided_at = now(),
+         decision_note = nullif(trim(p_note), ''), updated_at = now() where id = p_id returning * into r;
+  perform _wh_req_event(p_id, case when p_approve then 'approve' else 'reject' end, p_note);
+  return r;
+end $$;
+
+-- p_picks = [{"line_id":"...","location_id":"...","batch_id":null,"qty":1}]
+create or replace function wh_request_issue(p_id uuid, p_picks jsonb)
+returns wh_requests language plpgsql security definer set search_path = public as $$
+declare r wh_requests; k jsonb; ln wh_request_lines; loc wh_locations; i int := 0; q numeric;
+begin
+  if not _wh_can_write() then raise exception 'PERMISSION_DENIED' using errcode = '42501'; end if;
+  select * into r from wh_requests where id = p_id for update;
+  if r.id is null then raise exception 'NOT_FOUND'; end if;
+  if r.status <> 'approved' then raise exception 'NOT_APPROVED'; end if;
+  if jsonb_typeof(coalesce(p_picks, '[]'::jsonb)) <> 'array' or jsonb_array_length(coalesce(p_picks, '[]'::jsonb)) = 0 then raise exception 'NO_PICKS'; end if;
+  if not exists (select 1 from document_signatures where entity_type = 'other' and entity_id = 'wh_issue:' || p_id::text and role = 'wh_issuer' and is_active) then
+    raise exception 'ISSUER_SIGNATURE_REQUIRED';
+  end if;
+  for k in select * from jsonb_array_elements(p_picks) loop
+    i := i + 1; q := (k->>'qty')::numeric;
+    select * into ln from wh_request_lines where id = (k->>'line_id')::uuid and request_id = p_id for update;
+    if ln.id is null then raise exception 'BAD_LINE'; end if;
+    select * into loc from wh_locations where id = (k->>'location_id')::uuid;
+    if loc.id is null or loc.warehouse_id <> r.warehouse_id then raise exception 'LOCATION_NOT_IN_WAREHOUSE'; end if;
+    if loc.exclude_from_available then raise exception 'LOCATION_NOT_AVAILABLE'; end if;
+    if ln.qty_issued + q > coalesce(ln.qty_approved, 0) then raise exception 'OVER_APPROVED'; end if;
+    perform _wh_post('issue', ln.item_id, nullif(k->>'batch_id', '')::uuid, loc.id, null, q, null, 'request ' || r.request_no, 'request', r.id,
+                     r.vehicle_id, r.site_id, 'rq:' || r.id || ':' || i);
+    update wh_request_lines set qty_issued = qty_issued + q where id = ln.id;
+  end loop;
+  if not exists (select 1 from wh_request_lines where request_id = p_id and qty_issued > 0) then raise exception 'NO_PICKS'; end if;
+  update wh_requests set status = 'issued', issued_by = auth.uid(), issued_at = now(), updated_at = now() where id = p_id returning * into r;
+  perform _wh_req_event(p_id, 'issue', null);
+  return r;
+end $$;
+
+create or replace function wh_request_receive(p_id uuid, p_note text default null)
+returns wh_requests language plpgsql security definer set search_path = public as $$
+declare r wh_requests;
+begin
+  select * into r from wh_requests where id = p_id for update;
+  if r.id is null then raise exception 'NOT_FOUND'; end if;
+  if r.requester_id is distinct from auth.uid() and not (is_admin() or _wh_can_write()) then raise exception 'PERMISSION_DENIED' using errcode = '42501'; end if;
+  if r.status <> 'issued' then raise exception 'NOT_ISSUED'; end if;
+  if not exists (select 1 from document_signatures where entity_type = 'other' and entity_id = 'wh_receipt:' || p_id::text and role = 'requester' and is_active) then
+    raise exception 'RECEIVER_SIGNATURE_REQUIRED';
+  end if;
+  update wh_requests set status = 'received', received_by = auth.uid(), received_at = now(), updated_at = now() where id = p_id returning * into r;
+  perform _wh_req_event(p_id, 'receive', p_note);
+  return r;
+end $$;
+
+create or replace function wh_request_cancel(p_id uuid, p_reason text) returns wh_requests language plpgsql security definer set search_path = public as $$
+declare r wh_requests;
+begin
+  select * into r from wh_requests where id = p_id for update;
+  if r.id is null then raise exception 'NOT_FOUND'; end if;
+  if r.requester_id is distinct from auth.uid() and not is_admin() then raise exception 'PERMISSION_DENIED' using errcode = '42501'; end if;
+  if r.status not in ('draft','submitted','approved') then raise exception 'CANNOT_CANCEL'; end if;
+  if coalesce(trim(p_reason), '') = '' then raise exception 'REASON_REQUIRED'; end if;
+  update wh_requests set status = 'cancelled', cancel_reason = trim(p_reason), updated_at = now() where id = p_id returning * into r;
+  perform _wh_req_event(p_id, 'cancel', p_reason);
+  return r;
+end $$;
+
+do $$ declare f text; begin
+  foreach f in array array['wh_request_save(uuid,uuid,uuid,uuid,text,date,jsonb)','wh_request_submit(uuid)','wh_request_decide(uuid,boolean,text,jsonb)',
+    'wh_request_issue(uuid,jsonb)','wh_request_receive(uuid,text)','wh_request_cancel(uuid,text)'] loop
+    execute format('revoke execute on function %s from public, anon', f);
+    execute format('grant execute on function %s to authenticated', f);
+  end loop;
+end $$;
+
+create or replace function backup_table_list() returns text[] language sql immutable as $$
+  select array['companies', 'sites', 'site_history', 'app_settings', 'profiles', 'user_permissions', 'employees', 'employee_private',
+               'delegates', 'delegate_private',
+               'vehicles', 'vehicle_private', 'odometer_readings', 'vehicle_field_history', 'authorizations', 'documents',
+               'oil_changes', 'maintenance', 'maintenance_items', 'maintenance_requests', 'accidents', 'handovers',
+               'vehicle_assignments', 'housing_maintenance', 'food_supplies', 'attachments', 'import_batches',
+               'renewal_plans', 'renewal_steps', 'cost_lines', 'office_tasks', 'office_reports', 'document_signatures', 'purchase_orders', 'custody_invoice_requests',
+               'wh_warehouses', 'wh_locations', 'wh_categories', 'wh_items', 'wh_batches', 'wh_stock', 'wh_movements',
+               'wh_requests', 'wh_request_lines', 'wh_request_events', 'audit_log']
+$$;
+revoke execute on function backup_table_list() from public, anon;
+alter function public.backup_table_list() set search_path = public;
+select 'WAREHOUSE_REQUESTS_OK' as result;
+
+-- ===== 0038_warehouse_counts.sql =====
+-- 0038: warehouse stocktake (owner request 2026/12/30). Start (locations are frozen, expected qty copied) -> count lines -> review -> approve.
+--  * Approval writes the differences to the ledger as adjust_in / adjust_out (ref_type 'count'), never edits stock directly.
+--  * Counter and approver differ unless admin. Cancel keeps the record. ASCII only. Safe to run again.
+create sequence if not exists wh_count_no_seq;
+create table if not exists wh_counts (
+  id           uuid primary key default gen_random_uuid(),
+  count_no     text not null unique default ('CN-' || lpad(nextval('wh_count_no_seq')::text, 6, '0')),
+  warehouse_id uuid not null references wh_warehouses(id),
+  location_ids uuid[] not null check (cardinality(location_ids) > 0),
+  status       text not null default 'open' check (status in ('open','review','approved','cancelled')),
+  notes        text,
+  started_by   uuid default auth.uid(), started_at timestamptz not null default now(),
+  finished_at  timestamptz,
+  approved_by  uuid, approved_at timestamptz, approval_note text,
+  cancel_reason text
+);
+create table if not exists wh_count_lines (
+  id          uuid primary key default gen_random_uuid(),
+  count_id    uuid not null references wh_counts(id),
+  location_id uuid not null references wh_locations(id),
+  item_id     uuid not null references wh_items(id),
+  batch_id    uuid references wh_batches(id),
+  batch_key   uuid generated always as (coalesce(batch_id, '00000000-0000-0000-0000-000000000000'::uuid)) stored,
+  expected_qty numeric(14,3) not null check (expected_qty >= 0),
+  counted_qty  numeric(14,3) check (counted_qty is null or counted_qty >= 0),
+  counted_by   uuid, counted_at timestamptz, note text,
+  unique (count_id, location_id, item_id, batch_key)
+);
+create index if not exists wh_count_lines_count_idx on wh_count_lines(count_id);
+select _wh_secure_table('wh_counts');
+select _wh_secure_table('wh_count_lines');
+
+create or replace function wh_count_start(p_warehouse uuid, p_locations uuid[], p_notes text default null)
+returns wh_counts language plpgsql security definer set search_path = public as $$
+declare c wh_counts; n int;
+begin
+  if not _wh_can_write() then raise exception 'PERMISSION_DENIED' using errcode = '42501'; end if;
+  if p_locations is null or cardinality(p_locations) = 0 then raise exception 'NO_LOCATIONS'; end if;
+  select count(*) into n from wh_locations where id = any(p_locations) and warehouse_id = p_warehouse and is_active;
+  if n <> cardinality(p_locations) then raise exception 'LOCATION_NOT_IN_WAREHOUSE'; end if;
+  if exists (select 1 from wh_counts where status in ('open','review') and location_ids && p_locations) then raise exception 'COUNT_ALREADY_OPEN'; end if;
+  insert into wh_counts (warehouse_id, location_ids, notes) values (p_warehouse, p_locations, nullif(trim(p_notes), '')) returning * into c;
+  insert into wh_count_lines (count_id, location_id, item_id, batch_id, expected_qty)
+    select c.id, s.location_id, s.item_id, s.batch_id, s.qty from wh_stock s where s.location_id = any(p_locations) and s.qty > 0;
+  return c;
+end $$;
+
+-- counted_qty for one place; a place not in stock (found extra) is added with expected 0
+create or replace function wh_count_line_set(p_count uuid, p_location uuid, p_item uuid, p_batch uuid, p_qty numeric, p_note text default null)
+returns wh_count_lines language plpgsql security definer set search_path = public as $$
+declare c wh_counts; l wh_count_lines;
+begin
+  if not _wh_can_write() then raise exception 'PERMISSION_DENIED' using errcode = '42501'; end if;
+  select * into c from wh_counts where id = p_count for update;
+  if c.id is null then raise exception 'NOT_FOUND'; end if;
+  if c.status <> 'open' then raise exception 'COUNT_NOT_OPEN'; end if;
+  if not (p_location = any(c.location_ids)) then raise exception 'LOCATION_NOT_IN_COUNT'; end if;
+  if p_qty is null or p_qty < 0 then raise exception 'BAD_QTY'; end if;
+  insert into wh_count_lines (count_id, location_id, item_id, batch_id, expected_qty, counted_qty, counted_by, counted_at, note)
+  values (p_count, p_location, p_item, p_batch, 0, p_qty, auth.uid(), now(), nullif(trim(p_note), ''))
+  on conflict (count_id, location_id, item_id, batch_key) do update
+    set counted_qty = excluded.counted_qty, counted_by = auth.uid(), counted_at = now(), note = coalesce(excluded.note, wh_count_lines.note)
+  returning * into l;
+  return l;
+end $$;
+
+create or replace function wh_count_finish(p_id uuid) returns wh_counts language plpgsql security definer set search_path = public as $$
+declare c wh_counts;
+begin
+  if not _wh_can_write() then raise exception 'PERMISSION_DENIED' using errcode = '42501'; end if;
+  select * into c from wh_counts where id = p_id for update;
+  if c.id is null then raise exception 'NOT_FOUND'; end if;
+  if c.status <> 'open' then raise exception 'COUNT_NOT_OPEN'; end if;
+  if exists (select 1 from wh_count_lines where count_id = p_id and counted_qty is null) then raise exception 'UNCOUNTED_LINES'; end if;
+  update wh_counts set status = 'review', finished_at = now() where id = p_id returning * into c;
+  return c;
+end $$;
+
+create or replace function wh_count_approve(p_id uuid, p_note text default null)
+returns wh_counts language plpgsql security definer set search_path = public as $$
+declare c wh_counts; l record; d numeric;
+begin
+  if not (is_admin() or has_perm_text('approve_maintenance')) then raise exception 'PERMISSION_DENIED' using errcode = '42501'; end if;
+  select * into c from wh_counts where id = p_id for update;
+  if c.id is null then raise exception 'NOT_FOUND'; end if;
+  if c.status <> 'review' then raise exception 'COUNT_NOT_IN_REVIEW'; end if;
+  if c.started_by = auth.uid() and not is_admin() then raise exception 'SELF_APPROVAL_NOT_ALLOWED'; end if;
+  for l in select * from wh_count_lines where count_id = p_id loop
+    d := l.counted_qty - l.expected_qty;
+    if d > 0 then
+      perform _wh_post('adjust_in', l.item_id, l.batch_id, null, l.location_id, d, null, 'stocktake ' || c.count_no, 'count', c.id, null, null, 'cn:' || l.id, c.id);
+    elsif d < 0 then
+      perform _wh_post('adjust_out', l.item_id, l.batch_id, l.location_id, null, -d, null, 'stocktake ' || c.count_no, 'count', c.id, null, null, 'cn:' || l.id, c.id);
+    end if;
+  end loop;
+  update wh_locations set last_counted_at = now() where id = any(c.location_ids);
+  update wh_counts set status = 'approved', approved_by = auth.uid(), approved_at = now(), approval_note = nullif(trim(p_note), '') where id = p_id returning * into c;
+  return c;
+end $$;
+
+create or replace function wh_count_cancel(p_id uuid, p_reason text) returns wh_counts language plpgsql security definer set search_path = public as $$
+declare c wh_counts;
+begin
+  if not _wh_can_write() then raise exception 'PERMISSION_DENIED' using errcode = '42501'; end if;
+  if coalesce(trim(p_reason), '') = '' then raise exception 'REASON_REQUIRED'; end if;
+  select * into c from wh_counts where id = p_id for update;
+  if c.id is null then raise exception 'NOT_FOUND'; end if;
+  if c.status not in ('open','review') then raise exception 'CANNOT_CANCEL'; end if;
+  update wh_counts set status = 'cancelled', cancel_reason = trim(p_reason) where id = p_id returning * into c;
+  return c;
+end $$;
+
+create or replace view v_wh_count_due with (security_invoker = true) as
+  select l.id as location_id, l.warehouse_id, l.code, l.name, l.count_every_days, l.last_counted_at,
+         case when l.last_counted_at is null then null else (current_date - l.last_counted_at::date) end as days_since
+    from wh_locations l
+   where l.is_active and l.count_every_days is not null and not l.is_structural
+     and (l.last_counted_at is null or l.last_counted_at < now() - (l.count_every_days || ' days')::interval);
+grant select on v_wh_count_due to authenticated;
+
+do $$ declare f text; begin
+  foreach f in array array['wh_count_start(uuid,uuid[],text)','wh_count_line_set(uuid,uuid,uuid,uuid,numeric,text)','wh_count_finish(uuid)',
+    'wh_count_approve(uuid,text)','wh_count_cancel(uuid,text)'] loop
+    execute format('revoke execute on function %s from public, anon', f);
+    execute format('grant execute on function %s to authenticated', f);
+  end loop;
+end $$;
+
+create or replace function backup_table_list() returns text[] language sql immutable as $$
+  select array['companies', 'sites', 'site_history', 'app_settings', 'profiles', 'user_permissions', 'employees', 'employee_private',
+               'delegates', 'delegate_private',
+               'vehicles', 'vehicle_private', 'odometer_readings', 'vehicle_field_history', 'authorizations', 'documents',
+               'oil_changes', 'maintenance', 'maintenance_items', 'maintenance_requests', 'accidents', 'handovers',
+               'vehicle_assignments', 'housing_maintenance', 'food_supplies', 'attachments', 'import_batches',
+               'renewal_plans', 'renewal_steps', 'cost_lines', 'office_tasks', 'office_reports', 'document_signatures', 'purchase_orders', 'custody_invoice_requests',
+               'wh_warehouses', 'wh_locations', 'wh_categories', 'wh_items', 'wh_batches', 'wh_stock', 'wh_movements',
+               'wh_requests', 'wh_request_lines', 'wh_request_events', 'wh_counts', 'wh_count_lines', 'audit_log']
+$$;
+revoke execute on function backup_table_list() from public, anon;
+alter function public.backup_table_list() set search_path = public;
+select 'WAREHOUSE_COUNTS_OK' as result;
+
+-- ===== 0039_warehouse_assets.sql =====
+-- 0039: fixed assets and custody (owner request 2026/12/30): equipment, devices and tools, each with its own record, holder,
+-- location and status. Optional link to a vehicle (vehicles.id) or an employee. Append only event history; signatures through
+-- add_signature (entity other, id wh_asset_event:<event id>). Nothing is deleted (archive with a reason). ASCII only.
+create sequence if not exists wh_asset_no_seq;
+create table if not exists wh_assets (
+  id           uuid primary key default gen_random_uuid(),
+  asset_no     text not null unique default ('AS-' || lpad(nextval('wh_asset_no_seq')::text, 6, '0')),
+  barcode      text not null unique default ('AS-' || lpad(currval('wh_asset_no_seq')::text, 6, '0')),
+  name         text not null check (btrim(name) <> ''),
+  category     text,
+  serial_no    text,
+  company_id   uuid references companies(id),
+  site_id      uuid references sites(id),
+  warehouse_id uuid references wh_warehouses(id),
+  location_id  uuid references wh_locations(id),
+  holder_employee_id uuid references employees(id),
+  holder_name  text,
+  vehicle_id   uuid references vehicles(id),
+  status       text not null default 'in_stock' check (status in ('in_stock','assigned','maintenance','lost','retired')),
+  purchase_date date,
+  purchase_cost numeric(14,2) check (purchase_cost is null or purchase_cost >= 0),
+  last_checked_at timestamptz,
+  notes        text,
+  is_active    boolean not null default true,
+  archive_reason text,
+  created_by   uuid default auth.uid(),
+  created_at   timestamptz not null default now(),
+  updated_at   timestamptz not null default now(),
+  constraint wh_assets_barcode_chk check (barcode !~* '^wh-')
+);
+create table if not exists wh_asset_events (
+  id         uuid primary key default gen_random_uuid(),
+  asset_id   uuid not null references wh_assets(id),
+  at         timestamptz not null default now(),
+  event_type text not null check (event_type in ('register','handover','return','move','status','check','note')),
+  holder_name text, holder_employee_id uuid, vehicle_id uuid, site_id uuid, location_id uuid,
+  status     text,
+  note       text,
+  actor_id   uuid default auth.uid(),
+  actor_name text
+);
+create index if not exists wh_assets_site_idx on wh_assets(site_id);
+create index if not exists wh_assets_holder_idx on wh_assets(holder_employee_id);
+create index if not exists wh_assets_vehicle_idx on wh_assets(vehicle_id);
+create index if not exists wh_asset_events_asset_idx on wh_asset_events(asset_id, at);
+do $$ begin
+  if not exists (select 1 from pg_trigger where tgname = 'wh_asset_ev_immutable' and tgrelid = 'wh_asset_events'::regclass) then
+    create trigger wh_asset_ev_immutable before update or delete on wh_asset_events for each row execute function _wh_immutable();
+  end if;
+end $$;
+select _wh_secure_table('wh_assets');
+select _wh_secure_table('wh_asset_events');
+
+create or replace function _wh_asset_event(p_asset uuid, p_type text, p_note text) returns uuid language plpgsql security definer set search_path = public as $$
+declare a wh_assets; e uuid;
+begin
+  select * into a from wh_assets where id = p_asset;
+  insert into wh_asset_events (asset_id, event_type, holder_name, holder_employee_id, vehicle_id, site_id, location_id, status, note, actor_name)
+  values (a.id, p_type, a.holder_name, a.holder_employee_id, a.vehicle_id, a.site_id, a.location_id, a.status, p_note, _wh_actor_name()) returning id into e;
+  return e;
+end $$;
+revoke execute on function _wh_asset_event(uuid, text, text) from public, anon, authenticated;
+
+create or replace function wh_asset_save(p_id uuid, p_name text, p_category text, p_serial text, p_company uuid, p_site uuid, p_warehouse uuid,
+                                         p_location uuid, p_purchase_date date, p_cost numeric, p_notes text)
+returns wh_assets language plpgsql security definer set search_path = public as $$
+declare a wh_assets;
+begin
+  if not _wh_can_write() then raise exception 'PERMISSION_DENIED' using errcode = '42501'; end if;
+  if p_site is not null and p_company is not null and not exists (select 1 from sites where id = p_site and company_id = p_company) then raise exception 'SITE_NOT_IN_COMPANY'; end if;
+  if p_location is not null and not exists (select 1 from wh_locations where id = p_location and warehouse_id = p_warehouse) then raise exception 'LOCATION_NOT_IN_WAREHOUSE'; end if;
+  if p_id is null then
+    insert into wh_assets (name, category, serial_no, company_id, site_id, warehouse_id, location_id, purchase_date, purchase_cost, notes)
+    values (btrim(p_name), nullif(trim(p_category), ''), nullif(trim(p_serial), ''), p_company, p_site, p_warehouse, p_location, p_purchase_date, p_cost, nullif(trim(p_notes), ''))
+    returning * into a;
+    perform _wh_asset_event(a.id, 'register', null);
+  else
+    update wh_assets set name = btrim(p_name), category = nullif(trim(p_category), ''), serial_no = nullif(trim(p_serial), ''), company_id = p_company,
+           site_id = p_site, warehouse_id = p_warehouse, location_id = p_location, purchase_date = p_purchase_date, purchase_cost = p_cost,
+           notes = nullif(trim(p_notes), ''), updated_at = now() where id = p_id returning * into a;
+    if a.id is null then raise exception 'NOT_FOUND'; end if;
+  end if;
+  return a;
+end $$;
+
+-- returns the event id too, so the screen can ask for the receiver signature on it
+create or replace function wh_asset_handover(p_id uuid, p_employee uuid, p_holder_name text, p_vehicle uuid, p_site uuid, p_note text)
+returns wh_asset_events language plpgsql security definer set search_path = public as $$
+declare a wh_assets; e uuid; ev wh_asset_events; nm text;
+begin
+  if not _wh_can_write() then raise exception 'PERMISSION_DENIED' using errcode = '42501'; end if;
+  select * into a from wh_assets where id = p_id for update;
+  if a.id is null or not a.is_active then raise exception 'NOT_FOUND'; end if;
+  if a.status in ('lost','retired') then raise exception 'ASSET_NOT_AVAILABLE'; end if;
+  if p_employee is not null then select full_name into nm from employees where id = p_employee; if nm is null then raise exception 'EMPLOYEE_NOT_FOUND'; end if; end if;
+  nm := coalesce(nm, nullif(trim(p_holder_name), ''));
+  if nm is null and p_vehicle is null then raise exception 'HOLDER_REQUIRED'; end if;
+  update wh_assets set holder_employee_id = p_employee, holder_name = nm, vehicle_id = p_vehicle, site_id = coalesce(p_site, site_id),
+         location_id = null, status = 'assigned', updated_at = now() where id = p_id;
+  e := _wh_asset_event(p_id, 'handover', p_note);
+  select * into ev from wh_asset_events where id = e;
+  return ev;
+end $$;
+
+create or replace function wh_asset_return(p_id uuid, p_location uuid, p_note text)
+returns wh_asset_events language plpgsql security definer set search_path = public as $$
+declare a wh_assets; e uuid; ev wh_asset_events;
+begin
+  if not _wh_can_write() then raise exception 'PERMISSION_DENIED' using errcode = '42501'; end if;
+  select * into a from wh_assets where id = p_id for update;
+  if a.id is null or not a.is_active then raise exception 'NOT_FOUND'; end if;
+  if a.status <> 'assigned' then raise exception 'NOT_ASSIGNED'; end if;
+  if p_location is not null and not exists (select 1 from wh_locations where id = p_location and warehouse_id = a.warehouse_id) then raise exception 'LOCATION_NOT_IN_WAREHOUSE'; end if;
+  update wh_assets set holder_employee_id = null, holder_name = null, vehicle_id = null, location_id = p_location, status = 'in_stock', updated_at = now() where id = p_id;
+  e := _wh_asset_event(p_id, 'return', p_note);
+  select * into ev from wh_asset_events where id = e;
+  return ev;
+end $$;
+
+create or replace function wh_asset_move(p_id uuid, p_site uuid, p_warehouse uuid, p_location uuid, p_note text)
+returns wh_assets language plpgsql security definer set search_path = public as $$
+declare a wh_assets;
+begin
+  if not _wh_can_write() then raise exception 'PERMISSION_DENIED' using errcode = '42501'; end if;
+  if p_location is not null and not exists (select 1 from wh_locations where id = p_location and warehouse_id = p_warehouse) then raise exception 'LOCATION_NOT_IN_WAREHOUSE'; end if;
+  update wh_assets set site_id = p_site, warehouse_id = p_warehouse, location_id = p_location, updated_at = now() where id = p_id and is_active returning * into a;
+  if a.id is null then raise exception 'NOT_FOUND'; end if;
+  perform _wh_asset_event(p_id, 'move', p_note);
+  return a;
+end $$;
+
+create or replace function wh_asset_status(p_id uuid, p_status text, p_note text)
+returns wh_assets language plpgsql security definer set search_path = public as $$
+declare a wh_assets;
+begin
+  if not _wh_can_write() then raise exception 'PERMISSION_DENIED' using errcode = '42501'; end if;
+  if p_status not in ('in_stock','maintenance','lost','retired') then raise exception 'BAD_STATUS'; end if;
+  if p_status in ('lost','retired') and coalesce(trim(p_note), '') = '' then raise exception 'REASON_REQUIRED'; end if;
+  update wh_assets set status = p_status, holder_employee_id = case when p_status = 'in_stock' then null else holder_employee_id end,
+         holder_name = case when p_status = 'in_stock' then null else holder_name end, updated_at = now() where id = p_id and is_active returning * into a;
+  if a.id is null then raise exception 'NOT_FOUND'; end if;
+  perform _wh_asset_event(p_id, 'status', p_note);
+  return a;
+end $$;
+
+create or replace function wh_asset_check(p_id uuid, p_note text default null)
+returns wh_assets language plpgsql security definer set search_path = public as $$
+declare a wh_assets;
+begin
+  if not _wh_can_write() then raise exception 'PERMISSION_DENIED' using errcode = '42501'; end if;
+  update wh_assets set last_checked_at = now() where id = p_id and is_active returning * into a;
+  if a.id is null then raise exception 'NOT_FOUND'; end if;
+  perform _wh_asset_event(p_id, 'check', p_note);
+  return a;
+end $$;
+
+create or replace function wh_asset_archive(p_id uuid, p_reason text, p_restore boolean default false)
+returns wh_assets language plpgsql security definer set search_path = public as $$
+declare a wh_assets;
+begin
+  if not _wh_can_write() then raise exception 'PERMISSION_DENIED' using errcode = '42501'; end if;
+  if not p_restore and coalesce(trim(p_reason), '') = '' then raise exception 'REASON_REQUIRED'; end if;
+  update wh_assets set is_active = p_restore, archive_reason = case when p_restore then null else trim(p_reason) end, updated_at = now() where id = p_id returning * into a;
+  if a.id is null then raise exception 'NOT_FOUND'; end if;
+  perform _wh_asset_event(p_id, 'note', case when p_restore then 'restored' else 'archived: ' || trim(p_reason) end);
+  return a;
+end $$;
+
+create or replace view v_wh_asset_unsigned with (security_invoker = true) as
+  select e.id as event_id, e.asset_id, a.asset_no, a.name, e.event_type, e.at, e.holder_name
+    from wh_asset_events e join wh_assets a on a.id = e.asset_id
+   where e.event_type in ('handover','return') and a.is_active
+     and not exists (select 1 from document_signatures s where s.entity_type = 'other' and s.entity_id = 'wh_asset_event:' || e.id::text and s.is_active);
+grant select on v_wh_asset_unsigned to authenticated;
+
+do $$ declare f text; begin
+  foreach f in array array['wh_asset_save(uuid,text,text,text,uuid,uuid,uuid,uuid,date,numeric,text)','wh_asset_handover(uuid,uuid,text,uuid,uuid,text)',
+    'wh_asset_return(uuid,uuid,text)','wh_asset_move(uuid,uuid,uuid,uuid,text)','wh_asset_status(uuid,text,text)','wh_asset_check(uuid,text)',
+    'wh_asset_archive(uuid,text,boolean)'] loop
+    execute format('revoke execute on function %s from public, anon', f);
+    execute format('grant execute on function %s to authenticated', f);
+  end loop;
+end $$;
+
+create or replace function backup_table_list() returns text[] language sql immutable as $$
+  select array['companies', 'sites', 'site_history', 'app_settings', 'profiles', 'user_permissions', 'employees', 'employee_private',
+               'delegates', 'delegate_private',
+               'vehicles', 'vehicle_private', 'odometer_readings', 'vehicle_field_history', 'authorizations', 'documents',
+               'oil_changes', 'maintenance', 'maintenance_items', 'maintenance_requests', 'accidents', 'handovers',
+               'vehicle_assignments', 'housing_maintenance', 'food_supplies', 'attachments', 'import_batches',
+               'renewal_plans', 'renewal_steps', 'cost_lines', 'office_tasks', 'office_reports', 'document_signatures', 'purchase_orders', 'custody_invoice_requests',
+               'wh_warehouses', 'wh_locations', 'wh_categories', 'wh_items', 'wh_batches', 'wh_stock', 'wh_movements',
+               'wh_requests', 'wh_request_lines', 'wh_request_events', 'wh_counts', 'wh_count_lines', 'wh_assets', 'wh_asset_events', 'audit_log']
+$$;
+revoke execute on function backup_table_list() from public, anon;
+alter function public.backup_table_list() set search_path = public;
+select 'WAREHOUSE_ASSETS_OK' as result;
+
+-- ===== 0040_farm_summary.sql =====
+-- 0040: one row per farm / site (owner request 2026/12/30: everything of a farm in one place): vehicles, warehouses and stock,
+-- assets, open warehouse requests and the farm cost (maintenance, oil, tires, batteries from cost_lines, purchase orders, warehouse issues).
+-- Read only view (security_invoker: the caller's own permissions apply). No table changes. ASCII only. Safe to run again.
+create or replace view v_farm_summary with (security_invoker = true) as
+select s.id as site_id, s.name as site_name, s.company_id, c.name as company_name, s.is_active,
+  (select count(*) from vehicles v where v.site_id = s.id and v.deleted_at is null) as vehicles_total,
+  (select count(*) from vehicles v where v.site_id = s.id and v.deleted_at is null and v.op_status = 'working') as vehicles_working,
+  (select count(*) from wh_warehouses w where w.site_id = s.id and w.is_active) as warehouses,
+  (select count(*) from wh_assets a where a.site_id = s.id and a.is_active) as assets_total,
+  (select count(*) from wh_assets a where a.site_id = s.id and a.is_active and a.status = 'assigned') as assets_assigned,
+  (select count(*) from wh_requests r where r.site_id = s.id and r.status in ('submitted','approved','issued')) as open_requests,
+  (select coalesce(sum(cl.amount), 0) from cost_lines cl where cl.is_active and cl.category = 'maintenance'
+      and (cl.vehicle_id in (select id from vehicles v where v.site_id = s.id) or (cl.vehicle_id is null and cl.site_name = s.name))) as cost_maintenance,
+  (select coalesce(sum(cl.amount), 0) from cost_lines cl where cl.is_active and cl.category = 'oil'
+      and (cl.vehicle_id in (select id from vehicles v where v.site_id = s.id) or (cl.vehicle_id is null and cl.site_name = s.name))) as cost_oil,
+  (select coalesce(sum(cl.amount), 0) from cost_lines cl where cl.is_active and cl.category = 'tires'
+      and (cl.vehicle_id in (select id from vehicles v where v.site_id = s.id) or (cl.vehicle_id is null and cl.site_name = s.name))) as cost_tires,
+  (select coalesce(sum(cl.amount), 0) from cost_lines cl where cl.is_active and cl.category = 'batteries'
+      and (cl.vehicle_id in (select id from vehicles v where v.site_id = s.id) or (cl.vehicle_id is null and cl.site_name = s.name))) as cost_batteries,
+  (select coalesce(sum(po.total), 0) from purchase_orders po where po.is_active and po.status in ('approved','paid')
+      and po.cost_center is not null and btrim(po.cost_center) <> '' and lower(po.cost_center) like '%' || lower(s.name) || '%') as purchase_orders_total,
+  (select coalesce(sum(m.qty * coalesce(m.unit_cost, i.last_cost, 0)), 0) from wh_movements m join wh_items i on i.id = m.item_id
+      where m.site_id = s.id and m.mv_type = 'issue'
+        and not exists (select 1 from wh_movements r where r.reverses_id = m.id)) as warehouse_issues_cost,
+  (select coalesce(sum(st.qty * coalesce(i.last_cost, 0)), 0) from wh_stock st join wh_items i on i.id = st.item_id
+      join wh_locations l on l.id = st.location_id join wh_warehouses w on w.id = l.warehouse_id where w.site_id = s.id) as stock_value
+from sites s left join companies c on c.id = s.company_id;
+grant select on v_farm_summary to authenticated;
+select 'FARM_SUMMARY_OK' as result;
