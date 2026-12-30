@@ -17,8 +17,8 @@ export function renderList(opts) {
   const opt = (v, t, cur) => html`<option value="${v}" ${raw(String(v) === String(cur) ? 'selected' : '')}>${t}</option>`;
   el.innerHTML = html`
     <div class="page-head row"><h1>${opts.title} <span class="count num">${num(opts.rows.length)}</span></h1>
-      <button class="btn btn-ghost" data-list-csv title="تنزيل الجدول الظاهر (بعد الفلاتر) بصيغة CSV يفتح في Excel">${icon('table')}<span>تصدير CSV</span></button>
-      ${raw(opts.onAdd && api.can('create') ? html`<button class="btn btn-primary" data-list-add>${icon('plus')}<span>${opts.addLabel}</span></button>` : '')}</div>
+      <div class="head-actions"><button class="btn btn-ghost" data-list-csv title="تنزيل الجدول الظاهر (بعد الفلاتر) بصيغة CSV يفتح في Excel">${icon('table')}<span>تصدير CSV</span></button>
+      ${raw(opts.onAdd && api.can('create') ? html`<button class="btn btn-primary" data-list-add>${icon('plus')}<span>${opts.addLabel}</span></button>` : '')}</div></div>
     ${raw(opts.note ? html`<p class="muted note">${opts.note}</p>` : '')}
     <form class="filters wide-filters" onsubmit="return false">
       <label class="grow"><span>بحث</span><input name="q" type="search" value="${st.q}" placeholder="رقم اللوحة، الرقم الداخلي، الورشة، الوصف"></label>
