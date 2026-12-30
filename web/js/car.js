@@ -45,7 +45,9 @@ async function show() {
   if (!v) { root.innerHTML = html`<div class="car-wrap"><p class="car-empty">السيارة غير موجودة أو لا تملك صلاحية عرضها.</p></div>`; return; }
   document.title = `${v.plate_no} — ملف السيارة`;
   const sum = (a, f = (x) => x.amount) => a.reduce((s, x) => s + Number(f(x) || 0), 0);
-  const custOut = cust.filter((c) => !isIn(c));
+  // 1.49: فاتورة عهدة موجودة أيضاً في cost_lines (نفس الرقم والمبلغ) تُعرض وتُحسب مرة واحدة فقط
+  const inCost = (c) => c.doc_no && xcost.some((x) => String(x.invoice_no || '').trim() === String(c.doc_no).trim() && Number(x.amount) === Number(c.amount));
+  const custOut = cust.filter((c) => !isIn(c) && !inCost(c));
   const total = sum(costs, (c) => c.total) + sum(xcost) + sum(custOut);
   const stat = (k, val) => html`<div><span class="muted small">${k}</span><b>${val}</b></div>`;
   root.innerHTML = html`<div class="car-wrap">
