@@ -3,7 +3,7 @@
 // المفتاح لا يُحفظ؛ بصمته SHA-256 فقط في app_settings (key = 'cost_sync', value.hash). يستدعي sync_cost_lines:
 // الجديد يُضاف، المعدّل يتحدّث، والمحذوف من Excel يُؤرشف (لا حذف أبداً).
 import { unzip } from './zip.js';
-import { sheetsFromZip, costRowsFromSheets } from './rows.js';
+import { sheetsFromZip, costRowsFromSheets, custodyRowsFromSheets } from './rows.js';
 
 const URL_ = Deno.env.get('SUPABASE_URL')!;
 const KEY_ = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
@@ -32,11 +32,22 @@ Deno.serve(async (req) => {
     if (!(await keyAllowed(req.headers.get('x-sync-key') || ''))) return json({ error: 'not allowed' }, 403);
     const buf = await req.arrayBuffer();
     if (buf.byteLength < 100 || buf.byteLength > 30_000_000) return json({ error: 'bad file' }, 400);
-    const { rows, sheets } = costRowsFromSheets(sheetsFromZip(await unzip(buf)));
-    if (!sheets.length) return json({ error: 'no cost sheets' }, 400);
-    const r = await fetch(`${URL_}/rest/v1/rpc/sync_cost_lines`, { method: 'POST', headers: H, body: JSON.stringify({ p_rows: rows, p_sheets: sheets }) });
-    if (!r.ok) return json({ error: 'sync', status: r.status }, 502);
-    return json({ ok: true, rows: rows.length, sheets, result: await r.json() });
+    const all = sheetsFromZip(await unzip(buf));
+    const { rows, sheets } = costRowsFromSheets(all);
+    const cu = custodyRowsFromSheets(all); // 1.49: العهدة الشخصية لحظياً (لا تؤثر على مزامنة التكاليف إن فشلت)
+    if (!sheets.length && !cu.sheets.length) return json({ error: 'no cost sheets' }, 400);
+    let result: unknown = null;
+    if (sheets.length) {
+      const r = await fetch(`${URL_}/rest/v1/rpc/sync_cost_lines`, { method: 'POST', headers: H, body: JSON.stringify({ p_rows: rows, p_sheets: sheets }) });
+      if (!r.ok) return json({ error: 'sync', status: r.status }, 502);
+      result = await r.json();
+    }
+    let custody: unknown = null;
+    if (cu.sheets.length) {
+      const c = await fetch(`${URL_}/rest/v1/rpc/sync_personal_custody`, { method: 'POST', headers: H, body: JSON.stringify({ p_rows: cu.rows, p_sheets: cu.sheets, p_dry: false }) });
+      custody = c.ok ? await c.json() : { error: 'custody', status: c.status };
+    }
+    return json({ ok: true, rows: rows.length, sheets, result, custody_rows: cu.rows.length, custody });
   } catch (_e) {
     return json({ error: 'unavailable' }, 503);
   }

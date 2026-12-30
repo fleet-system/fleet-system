@@ -41,6 +41,26 @@ export function costRowsFromSheets(sheets) {
   return { rows, sheets: read };
 }
 
+// 1.49: ورقة «عهدة_شخصية» (للمزامنة اللحظية): المفتاح الثابت = رقم «م» في العمود A (نفس ترقيم personal_custody.source_row).
+// الصف بدون رقم «م» أو بدون مبلغ يُتخطى. الأعمدة: A م، B رقم العهدة، C التاريخ، D صاحب العهدة، E المشروع، F اللوحة، G البيان، H نوع الحركة،
+// I المبلغ، J رقم المستند، K مسجلة في، L ملاحظات، M الرصيد بعد الحركة.
+export const CUSTODY_SHEET = 'عهدة_شخصية';
+export function custodyRowsFromSheets(sheets) {
+  const sh = sheets.find((x) => x.name === CUSTODY_SHEET);
+  if (!sh) return { rows: [], sheets: [] };
+  const rows = [];
+  sh.rows.forEach((arr, i) => {
+    if (i < 4) return; // العناوين في الصف 4
+    const seq = arr[0];
+    if (typeof seq !== 'number' || !(seq >= 1) || typeof arr[8] !== 'number') return;
+    const cno = typeof arr[1] === 'number' ? Math.round(arr[1]) : null;
+    rows.push({ source_row: Math.round(seq), custody_no: cno, date: isoOf(arr[2]), holder: txt(arr[3]), project: txt(arr[4]), plate: txt(arr[5]),
+      description: txt(arr[6]), movement_type: txt(arr[7]), amount: Math.round(arr[8] * 100) / 100, doc_no: txt(arr[9]), registered: txt(arr[10]),
+      notes: txt(arr[11]), balance: typeof arr[12] === 'number' ? Math.round(arr[12] * 100) / 100 : null });
+  });
+  return { rows, sheets: [CUSTODY_SHEET] };
+}
+
 // قارئ xlsx خفيف بدون DOMParser (لدالة Supabase): z = ملفات zip مفكوكة {name: Uint8Array}. يعيد [{ name, rows }] بنفس شكل readXlsx
 // (الأرقام أرقام والنصوص نصوص؛ التواريخ تبقى أرقاماً ويحوّلها isoOf).
 const ENT = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" };
