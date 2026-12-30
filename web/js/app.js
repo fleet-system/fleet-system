@@ -31,6 +31,7 @@ const MODS = {
   './pages/office.js': () => import('./pages/office.js'),
   './pages/requests.js': () => import('./pages/requests.js'),
   './pages/purchase.js': () => import('./pages/purchase.js'),
+  './pages/warehouse.js': () => import('./pages/warehouse.js'),
   './pages/renewal.js': () => import('./pages/renewal.js'),
   './pages/qr.js': () => import('./pages/qr.js'),
 };
@@ -82,6 +83,7 @@ FN.renderCosts = async (...a) => (await mod('./pages/costs.js')).renderCosts(...
 FN.renderPredict = async (...a) => (await mod('./pages/predict.js')).renderPredict(...a);
 FN.renderOffice = async (...a) => (await mod('./pages/office.js')).renderOffice(...a);
 FN.renderPurchase = async (...a) => (await mod('./pages/purchase.js')).renderPurchase(...a);
+FN.renderWarehouse = async (...a) => (await mod('./pages/warehouse.js')).renderWarehouse(...a);
 FN.renderRequests = async (...a) => (await mod('./pages/requests.js')).renderRequests(...a);
 FN.requestForm = async (...a) => (await mod('./pages/requests.js')).requestForm(...a);
 FN.renderQr = async (...a) => (await mod('./pages/qr.js')).renderQr(...a);
@@ -94,7 +96,7 @@ import { saved } from './form.js';
 import { pruneDrafts } from './drafts.js';
 import { registerWorker } from './push.js';
 
-export const VERSION = '1.49';
+export const VERSION = '1.50';
 
 // القائمة الرئيسية (بالترتيب المطلوب). phase = المرحلة التي يُبنى فيها القسم
 export const NAV = [
@@ -110,6 +112,7 @@ export const NAV = [
   { id: 'oil',         t: 'تغيير الزيت',               ic: 'oil',       phase: 4 },
   { id: 'requests',    t: 'طلب صيانة',                 ic: 'wrench',    phase: 4 },
   { id: 'purchase',    t: 'أوامر الشراء',               ic: 'invoice',   phase: 4 },  // 1.42: توقيع موحد
+  { id: 'warehouse',   t: 'المستودعات',                 ic: 'home',      phase: 4 },  // 1.50: مستودعات وأقسام وأصناف وباركود (0035)
   { id: 'costs',       t: 'تكاليف الصيانة',             ic: 'invoice',   phase: 4 },  // 1.34: من ملف Excel
   { id: 'custody',     t: 'العهدة الشخصية',            ic: 'invoice',   phase: 4, sens: true },  // 1.43: من ورقة عهدة_شخصية، يظهر لمن عنده view_sensitive
   { id: 'predict',     t: 'الصيانة التنبؤية',           ic: 'gauge',     phase: 4 },  // 1.36: توقعات بدون حساسات
@@ -296,6 +299,7 @@ async function route() {
     else if (page === 'maintenance') await FN.renderMaintenance(el);
     else if (page === 'requests') await FN.renderRequests(el, id, params);
     else if (page === 'purchase') await FN.renderPurchase(el, id);
+    else if (page === 'warehouse') await FN.renderWarehouse(el, id);
     else if (page === 'accidents') await FN.renderAccidents(el);
     else if (page === 'handovers') await FN.renderHandovers(el, id, params);
     else if (page === 'housing') await FN.renderHousing(el);
