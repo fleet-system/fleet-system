@@ -7,6 +7,7 @@ import { PLACES, placeOf } from './vehicles.js';
 import { planCard, newPlan } from './renewal.js';
 import { fleetMap, bindFleetMap } from '../fleet-map.js';
 import { loadPredictions } from './predict.js';
+import { mergeCosts } from '../cost-merge.js';
 
 let lookups = null;
 async function getLookups() {
@@ -97,6 +98,17 @@ async function loadBody(body, { companies, sites }) {
     // خطة تجديد المركبة والمفوض (تظهر داخل بطاقة وثائق السيارات)
     api.get('v_renewal_plans', { select: '*', status: 'eq.active', order: 'created_at.desc' }).catch(() => null),
   ]);
+  // 1.53: تكلفة الشهر لكل فاتورة مرة واحدة: cost_lines (Excel) أساس، والقديم لا يُحسب إن كان رقم فاتورته في cost_lines
+  try {
+    const m0 = `${state.year}-${String(state.month).padStart(2, '0')}-01`; const m1 = state.month === 12 ? `${Number(state.year) + 1}-01-01` : `${state.year}-${String(state.month + 1).padStart(2, '0')}-01`;
+    const [vx, lo, lm, cl] = await Promise.all([api.get('v_expenses', { select: '*', expense_date: `gte.${m0}` }), api.get('oil_changes', { select: 'id,invoice_no', deleted_at: 'is.null' }), api.get('maintenance', { select: 'id,invoice_no', deleted_at: 'is.null' }), api.get('cost_lines', { select: '*', is_active: 'is.true', line_date: `gte.${m0}` })]);
+    const vById = Object.fromEntries((vrows || []).map((v) => [v.id, v]));
+    const vinfo = (id) => { const v = vById[id]; return v ? { site_id: v.site_id, site_company_id: (sites.find((x) => x.id === v.site_id) || {}).company_id || null } : null; };
+    const inM = (x) => x.expense_date >= m0 && x.expense_date < m1 && (!state.site || x.site_id === state.site) && (!state.company || x.site_company_id === state.company);
+    const rows = mergeCosts(vx, lo.concat(lm), cl, vinfo).filter(inM);
+    const tot = (cats) => rows.filter((x) => cats.includes(x.category)).reduce((t, x) => t + Number(x.total || 0), 0);
+    s.cost_maintenance_month = tot(['maintenance', 'tires', 'batteries']); s.cost_oil_month = tot(['oil_change']);
+  } catch { /* نبقي أرقام الخادم القديمة إن تعذر الدمج */ }
   const vdocs = vehicleDocs(vrows, vdocRows);
   if (vdocs) vdocs.plans = planRows && vrows ? planRows.filter((p) => vrows.some((v) => v.id === p.vehicle_id)) : null;
   // توزيع السيارات: داخل/خارج المواقع للسيارات التي تعمل فقط، والمتوقفة والمتضررة والتي في الورشة كلٌّ في خانته (المجموع = إجمالي السيارات)
@@ -144,7 +156,7 @@ ${raw(vdocs ? vdocsPanel(vdocs) : '')}
         <header><h2 id="p-costs">مصروفات الشهر <span class="num muted">${period}</span></h2></header>
         <div class="big"><span class="num">${num(monthTotal, 2)}</span><small>ر.س إجمالي المصروفات المسجلة</small></div>
         <ul class="kv list">
-          <li><span>الصيانة</span><b class="num">${money(s.cost_maintenance_month)}</b></li>
+          <li><span>الصيانة والكفرات والبطاريات</span><b class="num">${money(s.cost_maintenance_month)}</b></li>
           <li><span>تغيير الزيت</span><b class="num">${money(s.cost_oil_month)}</b></li>
           <li><span>إصلاح الحوادث</span><b class="num">${money(s.cost_accidents_month)}</b></li>
           <li><span>السكن والطعام</span><b class="num">${money(s.cost_housing_food_month)}</b></li>

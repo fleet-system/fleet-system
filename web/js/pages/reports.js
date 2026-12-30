@@ -4,6 +4,7 @@ import * as data from '../data.js';
 import { html, raw, icon, toast, $, esc } from '../ui.js';
 import { label, LABELS, num, money, date, dateTime, todayISO, todayParts, parseDate, errorText } from '../fmt.js';
 import { writeXlsx, saveBlob } from '../xlsx.js';
+import { mergeCosts } from '../cost-merge.js';
 
 // فئات المصروفات بترتيب ثابت (اللون يتبع الفئة، لا ترتيبها) — لوحة ألوان مُتحقق منها لعمى الألوان
 const CATS = [['oil_change', 'تغيير الزيت'], ['maintenance', 'الصيانة'], ['accident', 'الحوادث'], ['housing_maintenance', 'صيانة السكن'], ['food_supply', 'توريد الطعام']];
@@ -120,7 +121,10 @@ async function build(key) {
         ...T([{ header: 'رقم العملية', type: 'text', value: (x) => x.op_no }, { header: 'التاريخ', type: 'date', value: (x) => x[dk] }, { header: 'الموقع', type: 'text', value: (x) => data.siteName(x.site_id) }, { header: 'الشركة', type: 'text', value: (x) => data.companyName(x.company_id) }, { header: key === 'housing' ? 'المقاول' : 'المورد', type: 'text', value: (x) => x.contractor || x.supplier }, { header: 'الوصف', type: 'wrap', value: (x) => x.description }, { header: 'الإجمالي', type: 'money', value: (x) => x.total }, { header: 'السداد', type: 'text', value: (x) => label('payment_status', x.payment_status) }], r) };
     }
     case 'expenses': case 'cost_vehicle': case 'cost_site': case 'cost_company': {
-      const r = (await api.get('v_expenses', { select: '*' })).filter((x) => inRange(x.expense_date) && siteOk(x.site_id, x.site_company_id) && vehOk(x.vehicle_id) && (key !== 'cost_vehicle' || x.vehicle_id));
+      // 1.53 (الكفرات والبطاريات تُحسب ضمن «الصيانة» هنا): كل فاتورة مرة واحدة: cost_lines (Excel) أساس، وسجلات الزيت/الصيانة القديمة لا تُحسب إن كان رقم فاتورتها في cost_lines
+      const [vx, lo, lm, cl] = await Promise.all([api.get('v_expenses', { select: '*' }), api.get('oil_changes', { select: 'id,invoice_no', deleted_at: 'is.null' }).catch(() => []), api.get('maintenance', { select: 'id,invoice_no', deleted_at: 'is.null' }).catch(() => []), api.get('cost_lines', { select: '*', is_active: 'is.true' }).catch(() => [])]);
+      const vinfo = (id) => { const v = data.vehicleById(id); return v ? { site_id: v.site_id, site_company_id: data.siteCompany(v.site_id) } : null; };
+      const r = mergeCosts(vx, lo.concat(lm), cl, vinfo).map((x) => (x.category === 'tires' || x.category === 'batteries' ? { ...x, category: 'maintenance' } : x)).filter((x) => inRange(x.expense_date) && siteOk(x.site_id, x.site_company_id) && vehOk(x.vehicle_id) && (key !== 'cost_vehicle' || x.vehicle_id));
       if (key === 'expenses') {
         const months = [...new Set(r.map((x) => x.expense_date.slice(0, 7)))].sort();
         const series = CATS.map(([k, n]) => ({ name: n, values: Object.fromEntries(months.map((m) => [m, Math.round(r.filter((x) => x.category === k && x.expense_date.startsWith(m)).reduce((s, x) => s + Number(x.total), 0) * 100) / 100])) }));
