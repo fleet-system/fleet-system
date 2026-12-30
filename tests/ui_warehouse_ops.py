@@ -88,7 +88,7 @@ with sync_playwright() as p:
     # ---- farm page
     g.goto(BASE + '#/farms'); g.wait_for_selector('.wh-card')
     ok(g.locator('.wh-card').count() >= 1, 'farm cards listed')
-    g.click('.wh-card >> nth=0'); g.wait_for_selector('.kv'); body = g.inner_text('body')
+    g.click('.wh-card >> nth=0'); g.wait_for_selector('.wh-kv'); body = g.inner_text('body')
     ok('التكلفة الإجمالية' in body and 'السيارات' in body and 'المستودعات' in body and 'الأصول' in body and 'المشتريات' in body, 'farm page shows cost, vehicles, warehouses, assets, purchases')
     g.screenshot(path=f'{OUT}/wh-farm.png', full_page=True)
     # ---- viewer is read-only

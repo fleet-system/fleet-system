@@ -273,7 +273,7 @@ export async function renderFarms(el, id) {
     api.get('purchase_orders', { select: 'id,po_no,supplier_name,total,status,cost_center', is_active: 'eq.true', order: 'po_seq.desc' }).catch(() => [])]);
   const mypos = pos.filter((p) => p.cost_center && p.cost_center.toLowerCase().includes(s.site_name.toLowerCase()));
   const OPS = { working: 'تعمل', stopped: 'متوقفة', under_maintenance: 'تحت الصيانة', accident_damaged: 'متضررة' };
-  const kv = (k, v) => html`<div class="kv"><span>${k}</span><b class="num">${v}</b></div>`;
+  const kv = (k, v) => html`<div class="wh-kv"><span>${k}</span><b class="num">${v}</b></div>`;
   el.innerHTML = html`<div class="no-print print-bar"><a class="back" href="#/farms">${icon('back')}<span>المزارع</span></a></div>
     <div class="page-head"><div><h1>${s.site_name}</h1><p class="muted small">${s.company_name || ''}</p></div></div>
     <section class="panel"><header><h2>التكلفة الإجمالية <span class="count num">${money(tot(s))}</span></h2></header><div class="wh-cards pad">
