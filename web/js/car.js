@@ -33,7 +33,7 @@ async function show() {
   if (!/^[0-9a-f-]{36}$/i.test(id)) { root.innerHTML = html`<div class="car-wrap"><p class="car-empty">رابط غير صحيح.</p></div>`; return; }
   const sens = api.can('view_sensitive');
   const q = (t, extra = {}) => api.get(t, { select: '*', vehicle_id: `eq.${id}`, ...extra }).catch(() => []);
-  const [[v], docs, oil, reqs, costs, xcost, cust] = await Promise.all([
+  const [[v], docs, oil, reqs, costs, xcost, cust, maintOld] = await Promise.all([
     api.get('v_vehicles_overview', { select: '*', id: `eq.${id}` }),
     api.get('v_document_status', { select: 'doc_type,expiry_date,days_left,status', owner_type: 'eq.vehicle', owner_id: `eq.${id}` }).catch(() => []),
     q('oil_changes', { deleted_at: 'is.null', order: 'change_date.desc' }),
@@ -41,6 +41,7 @@ async function show() {
     q('v_expenses', { order: 'expense_date.desc' }),
     q('cost_lines', { is_active: 'is.true', order: 'line_date.desc.nullslast' }),
     sens ? q('personal_custody', { is_active: 'is.true', order: 'entry_date.desc.nullslast' }) : Promise.resolve([]),
+    q('maintenance', { deleted_at: 'is.null' }).catch(() => []),
   ]);
   if (!v) { root.innerHTML = html`<div class="car-wrap"><p class="car-empty">السيارة غير موجودة أو لا تملك صلاحية عرضها.</p></div>`; return; }
   document.title = `${v.plate_no} — ملف السيارة`;
@@ -48,7 +49,10 @@ async function show() {
   // 1.49: فاتورة عهدة موجودة أيضاً في cost_lines (نفس الرقم والمبلغ) تُعرض وتُحسب مرة واحدة فقط
   const inCost = (c) => c.doc_no && xcost.some((x) => String(x.invoice_no || '').trim() === String(c.doc_no).trim() && Number(x.amount) === Number(c.amount));
   const custOut = cust.filter((c) => !isIn(c) && !inCost(c));
-  const total = sum(costs, (c) => c.total) + sum(xcost) + sum(custOut);
+  // 1.51: كل فاتورة مرة واحدة: cost_lines أساس، وسجلات الصيانة/الزيت القديمة تُضاف فقط إن لم يكن رقم فاتورتها في cost_lines، والحوادث من v_expenses
+  const invSet = new Set(xcost.map((x) => String(x.invoice_no || '').trim()).filter(Boolean));
+  const legacyExtra = [...oil, ...maintOld].filter((r) => !(r.invoice_no && invSet.has(String(r.invoice_no).trim())));
+  const total = sum(xcost) + sum(legacyExtra, (r) => r.total) + sum(costs.filter((c) => c.category === 'accident'), (c) => c.total) + sum(custOut);
   const stat = (k, val) => html`<div><span class="muted small">${k}</span><b>${val}</b></div>`;
   root.innerHTML = html`<div class="car-wrap">
     <header class="car-top"><img src="logo-mark.png" alt="" width="46" height="46"><div><h1>${v.plate_no || ''}</h1><small>${[v.make, v.model, v.manufacture_year].filter(Boolean).join(' ')} · ${v.code}</small></div></header>

@@ -97,8 +97,19 @@ const DOC_TAG = { none: 'missing', expired: 'expired', expiring: 'expiring', val
 export const docLive = (iso) => { const s = docState(iso); return html`<div class="doc-live"><span>عدد الأيام حتى الانتهاء: <b class="num">${s.daysText}</b></span><span>الحالة: <span class="tag t-${DOC_TAG[s.key]}">${s.text}</span></span></div>`; };
 
 // التكاليف: إذا وُجدت سجلات تفصيلية (تغيير زيت / فواتير صيانة) يُحسب الإجمالي منها فقط حتى لا يتكرر المصروف نفسه
-export function costSummary(v, oilRecs = [], maintRecs = []) {
+export function costSummary(v, oilRecs = [], maintRecs = [], xcost = null) {
   const sum = (a) => Math.round(a.reduce((t, r) => t + Number(r.total || 0), 0) * 100) / 100;
+  // 1.51: cost_lines (من Excel) هي المصدر الأساسي؛ سجلات الزيت/الصيانة القديمة تُضاف فقط إن لم تكن فاتورتها (نفس الرقم) في cost_lines، فلا تُحسب فاتورة مرتين
+  if (xcost && xcost.length) {
+    const inv = new Set(xcost.map((x) => String(x.invoice_no || '').trim()).filter(Boolean));
+    const extra = (a) => a.filter((r) => !(r.invoice_no && inv.has(String(r.invoice_no).trim())));
+    const by = (cat) => Math.round(xcost.filter((x) => x.category === cat).reduce((t, x) => t + Number(x.amount || 0), 0) * 100) / 100;
+    const eo = sum(extra(oilRecs)), em = sum(extra(maintRecs));
+    const b = { oil: Math.round((by('oil') + eo) * 100) / 100, maintenance: Math.round((by('maintenance') + em) * 100) / 100, tires: by('tires'), batteries: by('batteries') };
+    const total = Math.round((b.oil + b.maintenance + b.tires + b.batteries) * 100) / 100;
+    return { total, fromRecords: true, breakdown: b,
+      source: `محسوب من الفواتير (كل فاتورة مرة واحدة): زيت ${money(b.oil)} + صيانة ${money(b.maintenance)} + كفرات ${money(b.tires)} + بطاريات ${money(b.batteries)}` };
+  }
   if (oilRecs.length || maintRecs.length) {
     const oil = sum(oilRecs), m = sum(maintRecs);
     return { total: Math.round((oil + m) * 100) / 100, fromRecords: true,
@@ -260,7 +271,7 @@ function cardOnChange(sug, recCosts) {
       const dl = form.elements.model.list;
       if (dl) dl.innerHTML = sug.modelsFor(form.elements.make.value).map((o) => html`<option value="${o}"></option>`).join('');
     }
-    const c = recCosts ? costSummary({}, recCosts.oil, recCosts.maint) : costSummary({ cost_oil: v.cost_oil, cost_maint: v.cost_maint, cost_maint_total: v.cost_maint_total });
+    const c = recCosts ? costSummary({}, recCosts.oil, recCosts.maint, recCosts.xcost) : costSummary({ cost_oil: v.cost_oil, cost_maint: v.cost_maint, cost_maint_total: v.cost_maint_total });
     if (recCosts && name === '') ctx.set('cost_maint_total', c.total);
     ctx.live('cost_live', html`<div class="cost-live"><span>إجمالي تكلفة الصيانة: <span class="total num">${c.total == null ? '—' : money(c.total)}</span></span><small class="muted">المصدر: ${c.source}</small></div>`);
   };
@@ -334,11 +345,11 @@ export async function saveVehiclePrivate(vehicleId, priv, current = {}) {
 }
 
 // بطاقة إضافة السيارة وبطاقة تعديلها (النموذج نفسه)
-export async function vehicleCardForm(v = null, { docs = {}, priv = {}, oil = [], maint = [] } = {}) {
+export async function vehicleCardForm(v = null, { docs = {}, priv = {}, oil = [], maint = [], xcost = [] } = {}) {
   await data.lookups(true);
   const sug = await suggestions();
   const isNew = !v;
-  const recCosts = !isNew && (oil.length || maint.length) ? { oil, maint } : null;
+  const recCosts = !isNew && (oil.length || maint.length || xcost.length) ? { oil, maint, xcost } : null;
   return openForm({
     title: isNew ? 'إضافة سيارة' : `تعديل بيانات ${v.code}`, wide: true,
     fields: vehicleFields({ isNew, sug, costsFromRecords: !!recCosts }),

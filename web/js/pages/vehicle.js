@@ -173,7 +173,7 @@ export async function renderVehicle(el, id, params) {
       const plate = (() => { const t = String(v.plate_no || '').trim(); const m = t.match(/^(.*?)[\s-]*([0-9٠-٩]+)$/); return m && m[1] ? [m[1].trim(), m[2]] : [t, '']; })();
       const docRows = (iso, extra = []) => { const s = docState(iso); return [...extra, ['تاريخ الانتهاء', raw(html`<span class="num">${date(iso)}</span>`)],
         ['عدد الأيام حتى الانتهاء', raw(html`<span class="num">${s.daysText}</span>`)], ['الحالة', raw(html`<span class="tag t-${{ none: 'missing', expired: 'expired', expiring: 'expiring', valid: 'valid' }[s.key]}">${s.text}</span>`)]]; };
-      const c = costSummary(v, oil, maint);
+      const c = costSummary(v, oil, maint, xcost);
       // الحقول الإضافية (من الإعدادات) في أقسامها؛ الحقل الموقوف يظهر فقط إن كانت له قيمة محفوظة
       const cvals = v.custom_fields || {};
       const cf = (n) => customFields(true).filter((x) => (n === 6 ? !(Number(x.section) >= 1 && Number(x.section) <= 5) : Number(x.section) === n) && (x.active !== false || (cvals[x.key] != null && cvals[x.key] !== '')))
@@ -209,7 +209,8 @@ export async function renderVehicle(el, id, params) {
         <h4>ب. الفحص الدوري</h4>${kv(docRows(cur('periodic_inspection')?.expiry_date))}
         <h4>ج. تأمين السيارة</h4>${kv(docRows(v.insurance_expiry))}${raw(more(4))}</section>
       <section class="vcard-sec"><h3>خامساً: التكاليف والمالية</h3>${kv([
-        [L('cost_oil', 'تكلفة تغيير الزيت'), money(v.cost_oil)], [L('cost_maint', 'تكلفة الصيانة'), money(v.cost_maint)],
+        [L('cost_oil', 'تكلفة تغيير الزيت'), money(c.breakdown ? c.breakdown.oil : v.cost_oil)], [L('cost_maint', 'تكلفة الصيانة'), money(c.breakdown ? c.breakdown.maintenance : v.cost_maint)],
+        ...(c.breakdown ? [['تكلفة الكفرات', money(c.breakdown.tires)], ['تكلفة البطاريات', money(c.breakdown.batteries)]] : []),
         [L('cost_maint_total', 'إجمالي تكلفة الصيانة'), raw(html`<b class="num">${c.total == null ? '—' : money(c.total)}</b><br><small class="muted">المصدر: ${c.source}</small>`)]])}${raw(more(5))}</section>
       ${raw(cf(6).length ? html`<section class="vcard-sec"><h3>${SECTIONS[6]}</h3>${raw(kv(cf(6)))}</section>` : '')}
       ${raw(legacy.length ? html`<details class="legacy-box"><summary>بيانات أخرى محفوظة سابقاً (${legacy.length})</summary>${kv(legacy)}</details>` : '')}`;
@@ -451,7 +452,7 @@ export async function renderVehicle(el, id, params) {
 
     if (act === 'edit') {
       const priv = api.can('view_sensitive') ? (await api.get('vehicle_private', { select: '*', vehicle_id: `eq.${id}` }).catch(() => []))[0] || {} : {};
-      const r = await vehicleCardForm(v, { docs: { registration: cur('registration'), periodic_inspection: cur('periodic_inspection') }, priv, oil, maint });
+      const r = await vehicleCardForm(v, { docs: { registration: cur('registration'), periodic_inspection: cur('periodic_inspection') }, priv, oil, maint, xcost });
       if (r) { saved('تم حفظ التعديلات'); reload(); }
       return;
     }
