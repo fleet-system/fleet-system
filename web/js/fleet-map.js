@@ -123,6 +123,7 @@ async function upgradeToReal(sec, hubs) {
     el.innerHTML = html`<button type="button" class="cc-farm-name" data-fly="${h.id}">${h.name}${raw(h.loc.approx ? ' <small>(تقريبي)</small>' : '')}</button>
       <span class="cc-farm-core num">${num(h.cars.length)}</span>${raw(h.cars.map((v, i) => carDot(v, h, i, h.cars.length)).join(''))}`;
     new ml.Marker({ element: el, anchor: 'center' }).setLngLat([h.loc.lng, h.loc.lat]).addTo(map);
+    el.setAttribute('role', 'group'); el.removeAttribute('tabindex'); el.setAttribute('aria-label', h.name);  // 1.45: بدون عنصر تفاعلي داخل تفاعلي (وصولية)
   }
   // مواقع بلا إحداثيات: تحت الخريطة بنفس النقاط والروابط
   if (off.length) {

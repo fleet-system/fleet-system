@@ -200,7 +200,7 @@ export async function renderOffice(el) {
 
     <section class="panel" data-cap>
       <header><h2>${icon('gauge')} وش المنفذ فعلاً ووش يحتاج تطوير</h2></header>
-      <div class="of-capwrap"><table class="of-cap"><thead><tr><th>الموظف</th><th>يتابع</th><th>ينفذ الحين</th><th>الحالة</th><th>يحتاج تطوير</th></tr></thead>
+      <div class="of-capwrap" tabindex="0" role="region" aria-label="جدول القدرات"><table class="of-cap"><thead><tr><th>الموظف</th><th>يتابع</th><th>ينفذ الحين</th><th>الحالة</th><th>يحتاج تطوير</th></tr></thead>
       <tbody>${raw(staff.map((a) => { const c = CAP[a.id]; return html`<tr><td><b>${a.name}</b><br><span class="muted small">${a.role}</span></td><td>${c[0]}</td><td>${c[1]}</td><td><span class="of-lvl ${CAPL[c[2]][1]}">${CAPL[c[2]][0]}</span></td><td>${c[3]}</td></tr>`; }).join(''))}</tbody></table></div>
       <p class="muted small">«العقل» الحين: قواعد ذكية داخل الموقع تحسب من بياناتك فوراً، وClaude (ذكاء اصطناعي حقيقي) ينفذ المهام والملخصات من مشروعك. الرد الفوري من الموظف داخل الموقع يحتاج مفتاح Claude API مدفوع.</p>
     </section>`;

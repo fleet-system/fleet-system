@@ -35,7 +35,7 @@ export async function renderDocuments(el) {
     const list = base.filter((r) => st.show === 'all' || ATTN.includes(r.status))
       .sort((a, b) => ATTN.indexOf(a.status) - ATTN.indexOf(b.status) || (a.days_left ?? 1e9) - (b.days_left ?? 1e9));
     $('#dt', el).innerHTML = list.length ? html`<div class="table-wrap"><table class="rtable">
-      <thead><tr><th>السيارة أو الموظف</th><th>الوثيقة</th><th>رقم الوثيقة</th><th>الموقع والشركة</th><th>تاريخ الانتهاء</th><th>المتبقي</th><th>الحالة</th><th></th></tr></thead>
+      <thead><tr><th>السيارة أو الموظف</th><th>الوثيقة</th><th>رقم الوثيقة</th><th>الموقع والشركة</th><th>تاريخ الانتهاء</th><th>المتبقي</th><th>الحالة</th><th><span class="sr-only">إجراءات</span></th></tr></thead>
       <tbody>${raw(list.slice(0, pager.limit).map((r) => html`<tr>
         <td data-l="السيارة أو الموظف"><b>${subject(r.subject_label)}</b></td>
         <td data-l="الوثيقة">${label('doc_type', r.doc_type)}</td>

@@ -94,7 +94,7 @@ import { saved } from './form.js';
 import { pruneDrafts } from './drafts.js';
 import { registerWorker } from './push.js';
 
-export const VERSION = '1.46';
+export const VERSION = '1.47';
 
 // القائمة الرئيسية (بالترتيب المطلوب). phase = المرحلة التي يُبنى فيها القسم
 export const NAV = [
@@ -144,6 +144,7 @@ function shell(user) {
   const today = date(todayISO());
   const navLink = (n, cls = '') => html`<a href="#/${n.id}" class="nav-link ${cls}" data-nav="${n.id}">${icon(n.ic)}<span>${n.t}</span></a>`;
   root.innerHTML = html`
+    <a href="#page" class="skip-link" data-skip>تخطَّ إلى المحتوى</a>
     <div class="layout">
       <aside class="sidebar" aria-label="القائمة الرئيسية">
         <div class="brand"><span class="brand-logo"><img src="logo.png" alt="شعار شركة روى الرمال الزراعية" width="624" height="640"></span><div><b>نظام إدارة الأسطول</b><small>والمواقع الزراعية · الإصدار <span class="num">${VERSION}</span></small></div></div>
@@ -161,11 +162,11 @@ function shell(user) {
           </div>
           <form class="search" role="search" data-act="search">
             ${icon('search')}
-            <input type="search" name="q" placeholder="ابحث: رقم اللوحة، الرقم الداخلي، اسم الموظف" aria-label="بحث عام" autocomplete="off">
+            <input type="search" name="q" placeholder="ابحث: رقم اللوحة، الرقم الداخلي، اسم الموظف"  aria-keyshortcuts="/" aria-label="بحث عام" autocomplete="off">
           </form>
           <div class="tb-actions">
             <div class="pop-wrap">
-              <button class="btn btn-primary btn-add" data-act="add" aria-haspopup="true" aria-expanded="false">${icon('plus')}<span>إضافة جديد</span></button>
+              <button class="btn btn-primary btn-add" data-act="add" aria-label="إضافة جديد" aria-haspopup="true" aria-expanded="false">${icon('plus')}<span>إضافة جديد</span></button>
               <div class="pop pop-add" hidden>${raw(ADD_MENU.map(([id, t]) => html`<a href="#/${id}" class="pop-item">${t}</a>`).join(''))}</div>
             </div>
             <div class="pop-wrap">
@@ -199,7 +200,12 @@ function shell(user) {
     if (q) location.hash = `#/search?q=${encodeURIComponent(q)}`;
   });
   document.addEventListener('click', (e) => { if (!e.target.closest('.pop-wrap')) closePops(); });
-  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') { closePops(); closeSheet(); } });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') { closePops(); closeSheet(); return; }
+    // 1.45: اختصار البحث: «/» أو Ctrl+K (لا يعمل أثناء الكتابة في حقل)
+    const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName) || e.target.isContentEditable;
+    if ((e.key === '/' && !typing && !e.ctrlKey && !e.metaKey) || ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k')) { const q = $('form.search input'); if (q) { e.preventDefault(); q.focus(); q.select(); } }
+  });
   loadBell();
 }
 
@@ -211,6 +217,7 @@ function togglePop(btn, sel) {
 function closeSheet() { const s = $('.sheet'); if (s) s.hidden = true; }
 
 async function onShellClick(e) {
+  if (e.target.closest('[data-skip]')) { e.preventDefault(); $('#page')?.focus(); return; }  // 1.45: تخطي إلى المحتوى بدون تغيير المسار
   const b = e.target.closest('[data-act]');
   if (e.target.closest('.sheet-link')) closeSheet();
   if (e.target.closest('.pop-item')) closePops();
@@ -254,7 +261,7 @@ export async function loadBell() {
 }
 
 function setActive(page) {
-  $$('[data-nav]').forEach((a) => a.classList.toggle('active', a.dataset.nav === (page === 'maintenance' ? 'requests' : page)));
+  $$('[data-nav]').forEach((a) => { const on = a.dataset.nav === (page === 'maintenance' ? 'requests' : page); a.classList.toggle('active', on); if (on) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });  // 1.45: الصفحة الحالية للقارئات
 }
 
 async function route() {
