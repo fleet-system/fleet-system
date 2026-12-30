@@ -22,6 +22,11 @@ def decode(png):
 sql("""insert into personal_custody (source_row, seq_no, entry_date, holder, project, plate_text, vehicle_id, description, movement_type, amount, doc_no) values
  (2,1,'2026-12-02','حامل أ','مشروع 1','أ ب ج 1234','b0000000-0000-0000-0000-000000000001','زيت وهمي','صرف',120.5,'F-1'),
  (3,2,'2026-12-03','حامل ب','مشروع 2','د هـ و 5678','b0000000-0000-0000-0000-000000000002','قطع وهمية','صرف',79.5,'F-2')""")
+# 1.51: فاتورة موجودة في maintenance القديم وفي cost_lines (نفس الرقم) تُحسب مرة واحدة، والقديمة غير الموجودة تُضاف
+sql("""insert into maintenance (vehicle_id, maint_date, maint_type, invoice_no, parts_cost) values
+ ('b0000000-0000-0000-0000-000000000001','2026-12-01','إصلاح','DUP-1',95), ('b0000000-0000-0000-0000-000000000001','2026-12-02','إصلاح','OLD-2',40)""")
+sql("""insert into cost_lines (category, source_sheet, source_row, vehicle_id, invoice_no, amount, line_date) values
+ ('maintenance','الصيانة',900,'b0000000-0000-0000-0000-000000000001','DUP-1',95,'2026-12-01')""")
 with sync_playwright() as p:
     b = p.chromium.launch(executable_path=os.environ.get('CHROME_BIN') or None)
     c, g = ctx(b); g.goto(BASE); login(g); g.wait_for_selector('.panels')
@@ -45,6 +50,8 @@ with sync_playwright() as p:
     g.goto(BASE + 'car.html?v=b0000000-0000-0000-0000-000000000001'); g.wait_for_selector('.car-sec')
     t = g.inner_text('.car-wrap')
     ok(g.locator('.sidebar, .topbar, .tabbar').count() == 0, 'car page is standalone (no system menus)')
+    tot = g.inner_text('.car-sum')
+    ok('430.5' in tot.replace(',', '').replace('٫', '.') or '430.50' in tot.replace(',', ''), f'car total counts each invoice once = 430.5 ({tot!r})')
     ok('F-1' in t and 'زيت وهمي' in t and 'F-2' not in t, 'car page lists its own custody invoice (F-1) and not another car\'s (F-2)')
     # card button -> single label
     g.goto(BASE + f'#/vehicles/{ids[0]}'); g.wait_for_selector('[data-qr-link]'); g.click('[data-qr-link]'); g.wait_for_selector('.qr-label')

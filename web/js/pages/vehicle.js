@@ -67,6 +67,8 @@ export async function renderVehicle(el, id, params) {
   ]) : [[], []];
   // 1.47: فواتير العهدة الشخصية المرتبطة بهذه السيارة (بيانات مالية: لمن عنده view_sensitive فقط)
   const cust = v && sensOk ? await api.get('personal_custody', { select: '*', vehicle_id: `eq.${id}`, is_active: 'is.true', order: 'entry_date.desc.nullslast,source_row.desc' }).catch(() => []) : [];
+  // 1.49: فاتورة عهدة موجودة أيضاً في cost_lines (نفس الرقم والمبلغ) تُعرض وتُحسب مرة واحدة
+  const custOut = cust.filter((c) => !String(c.movement_type || '').includes('استلام') && !(c.doc_no && xcost.some((x) => String(x.invoice_no || '').trim() === String(c.doc_no).trim() && Number(x.amount) === Number(c.amount))));
   const vPriv = v && sensOk ? (await api.get('vehicle_private', { select: '*', vehicle_id: `eq.${id}` }).catch(() => []))[0] || {} : {};
   if (!v) { el.innerHTML = html`<div class="empty"><h1>السيارة غير موجودة</h1><a class="btn btn-primary" href="#/vehicles">قائمة السيارات</a></div>`; return; }
   document.title = `${v.code} ${v.plate_no} — نظام إدارة الأسطول`;
@@ -171,7 +173,7 @@ export async function renderVehicle(el, id, params) {
       const plate = (() => { const t = String(v.plate_no || '').trim(); const m = t.match(/^(.*?)[\s-]*([0-9٠-٩]+)$/); return m && m[1] ? [m[1].trim(), m[2]] : [t, '']; })();
       const docRows = (iso, extra = []) => { const s = docState(iso); return [...extra, ['تاريخ الانتهاء', raw(html`<span class="num">${date(iso)}</span>`)],
         ['عدد الأيام حتى الانتهاء', raw(html`<span class="num">${s.daysText}</span>`)], ['الحالة', raw(html`<span class="tag t-${{ none: 'missing', expired: 'expired', expiring: 'expiring', valid: 'valid' }[s.key]}">${s.text}</span>`)]]; };
-      const c = costSummary(v, oil, maint);
+      const c = costSummary(v, oil, maint, xcost);
       // الحقول الإضافية (من الإعدادات) في أقسامها؛ الحقل الموقوف يظهر فقط إن كانت له قيمة محفوظة
       const cvals = v.custom_fields || {};
       const cf = (n) => customFields(true).filter((x) => (n === 6 ? !(Number(x.section) >= 1 && Number(x.section) <= 5) : Number(x.section) === n) && (x.active !== false || (cvals[x.key] != null && cvals[x.key] !== '')))
@@ -207,7 +209,8 @@ export async function renderVehicle(el, id, params) {
         <h4>ب. الفحص الدوري</h4>${kv(docRows(cur('periodic_inspection')?.expiry_date))}
         <h4>ج. تأمين السيارة</h4>${kv(docRows(v.insurance_expiry))}${raw(more(4))}</section>
       <section class="vcard-sec"><h3>خامساً: التكاليف والمالية</h3>${kv([
-        [L('cost_oil', 'تكلفة تغيير الزيت'), money(v.cost_oil)], [L('cost_maint', 'تكلفة الصيانة'), money(v.cost_maint)],
+        [L('cost_oil', 'تكلفة تغيير الزيت'), money(c.breakdown ? c.breakdown.oil : v.cost_oil)], [L('cost_maint', 'تكلفة الصيانة'), money(c.breakdown ? c.breakdown.maintenance : v.cost_maint)],
+        ...(c.breakdown ? [['تكلفة الكفرات', money(c.breakdown.tires)], ['تكلفة البطاريات', money(c.breakdown.batteries)]] : []),
         [L('cost_maint_total', 'إجمالي تكلفة الصيانة'), raw(html`<b class="num">${c.total == null ? '—' : money(c.total)}</b><br><small class="muted">المصدر: ${c.source}</small>`)]])}${raw(more(5))}</section>
       ${raw(cf(6).length ? html`<section class="vcard-sec"><h3>${SECTIONS[6]}</h3>${raw(kv(cf(6)))}</section>` : '')}
       ${raw(legacy.length ? html`<details class="legacy-box"><summary>بيانات أخرى محفوظة سابقاً (${legacy.length})</summary>${kv(legacy)}</details>` : '')}`;
@@ -276,9 +279,9 @@ export async function renderVehicle(el, id, params) {
       <div class="tab-head xcost-head" data-xcost><h2>تكاليف الصيانة (من Excel)</h2><span class="num strong">${money(xcost.reduce((s, c) => s + Number(c.amount || 0), 0))}</span>
         <a class="link" href="#/costs?vehicle=${v.id}">عرض في «تكاليف الصيانة»</a></div>
       ${table(['التاريخ', 'النوع', 'البيان', 'رقم الفاتورة', 'المبلغ'], xcost.map((c) => [raw(html`<span class="num">${date(c.line_date)}</span>`), COST_CAT[c.category] || c.category, c.description || '—', c.invoice_no || '—', money(c.amount)]), 'لا توجد تكاليف من ملف Excel لهذه السيارة.')}
-      ${raw(sensOk ? html`<div class="tab-head xcost-head" data-custody><h2>فواتير العهدة الشخصية</h2><span class="num strong">${money(cust.filter((c) => !String(c.movement_type || '').includes('استلام')).reduce((s, c) => s + Number(c.amount || 0), 0))}</span>
+      ${raw(sensOk ? html`<div class="tab-head xcost-head" data-custody><h2>فواتير العهدة الشخصية</h2><span class="num strong">${money(custOut.reduce((s, c) => s + Number(c.amount || 0), 0))}</span>
         <a class="link" href="#/custody">عرض في «العهدة الشخصية»</a></div>
-      ${table(['التاريخ', 'صاحب العهدة', 'المشروع', 'البيان', 'رقم الفاتورة', 'المبلغ'], cust.filter((c) => !String(c.movement_type || '').includes('استلام')).map((c) => [raw(html`<span class="num">${date(c.entry_date)}</span>`), c.holder || 'غير محدد', c.project || 'غير محدد', c.description || '—', c.doc_no || 'غير محدد', money(c.amount)]), 'لا توجد فواتير عهدة شخصية مرتبطة بهذه السيارة.')}` : '')}`,
+      ${table(['التاريخ', 'صاحب العهدة', 'المشروع', 'البيان', 'رقم الفاتورة', 'المبلغ'], custOut.map((c) => [raw(html`<span class="num">${date(c.entry_date)}</span>`), c.holder || 'غير محدد', c.project || 'غير محدد', c.description || '—', c.doc_no || 'غير محدد', money(c.amount)]), 'لا توجد فواتير عهدة شخصية مرتبطة بهذه السيارة.')}` : '')}`,
     log: html`<div class="tab-head"><h2>سجل التعديلات</h2></div>
       <p class="muted small">كل تغيير على بيانات هذه السيارة محفوظ هنا بقيمته القديمة والجديدة، ولا يُمحى بتعديل لاحق.</p>
       ${raw(historyHtml())}
@@ -449,7 +452,7 @@ export async function renderVehicle(el, id, params) {
 
     if (act === 'edit') {
       const priv = api.can('view_sensitive') ? (await api.get('vehicle_private', { select: '*', vehicle_id: `eq.${id}` }).catch(() => []))[0] || {} : {};
-      const r = await vehicleCardForm(v, { docs: { registration: cur('registration'), periodic_inspection: cur('periodic_inspection') }, priv, oil, maint });
+      const r = await vehicleCardForm(v, { docs: { registration: cur('registration'), periodic_inspection: cur('periodic_inspection') }, priv, oil, maint, xcost });
       if (r) { saved('تم حفظ التعديلات'); reload(); }
       return;
     }
