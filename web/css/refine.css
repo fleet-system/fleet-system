@@ -57,3 +57,22 @@
 }
 @media screen { .head-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; } }
 @media screen { :root[data-theme=glass] .cc-map { background: rgba(29, 23, 20, .94); } }
+/* 1.54: نمط لوحات التحكم المشهورة (shadcn-admin / Material Dashboard) فوق الشكل الزجاجي: حدود رفيعة، زوايا 10px، أرقام أكبر، شارات حالة موحدة، شريط جانبي أهدأ. واجهة فقط. */
+@media screen {
+:root[data-theme=glass] {
+  --r: 12px; --r-sm: 8px;
+  --hair: 1px solid rgba(70, 45, 30, .12);
+  --lift: 0 1px 2px rgba(60, 35, 20, .05), 0 8px 20px -16px rgba(60, 35, 20, .32);
+}
+:root[data-theme=glass] .panel, :root[data-theme=glass] .card, :root[data-theme=glass] .table-wrap { border: var(--hair); border-radius: var(--r); background: rgba(255, 253, 250, .86); }
+:root[data-theme=glass] .btn { border-radius: var(--r-sm); }
+:root[data-theme=glass] .big .num { font-size: clamp(1.9rem, 3.2vw, 2.4rem); font-weight: 750; letter-spacing: -.02em; line-height: 1.1; }
+:root[data-theme=glass] .big small { display: block; margin-block-start: 4px; font-size: .82rem; font-weight: 500; color: var(--muted); }
+:root[data-theme=glass] .tag { padding: 2px 10px; font-size: .76rem; border: 1px solid rgba(70, 45, 30, .12); background: rgba(255, 255, 255, .7); }
+:root[data-theme=glass] .nav a, :root[data-theme=glass] .nav button { border-radius: var(--r-sm); }
+:root[data-theme=glass] table.rtable th, :root[data-theme=glass] .table-wrap th { text-transform: none; letter-spacing: 0; }
+:root[data-theme=glass] .page-head h1 { font-weight: 750; }
+:root[data-theme=glass] .kpi { border: var(--hair); background: rgba(255, 253, 250, .9); box-shadow: var(--lift); }
+:root[data-theme=glass] .filters .stepper { min-width: 144px; }
+:root[data-theme=glass] .filters .stepper input { padding: 0 2px; }
+}
