@@ -983,3 +983,20 @@ a.tabbtn { display: inline-flex; align-items: center; text-decoration: none; }
 .kpi-spark i { flex: 1; border-radius: 3px 3px 0 0; background: rgba(120, 100, 85, .32); }
 .kpi-spark i.now { background: var(--ok); }
 @media (max-width: 1100px) { .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; } .kpi { min-height: 128px; padding: 14px; } }
+
+/* 1.54: أصناف السيارات */
+.vcats { margin-block-end: 14px; }
+.vcat-tabs { display: flex; flex-wrap: wrap; gap: 8px; margin-block-end: 10px; }
+.vcat-tab { min-height: 44px; padding: 6px 16px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); color: var(--ink); font: inherit; font-weight: 600; cursor: pointer; }
+.vcat-tab[aria-pressed=true] { background: var(--ink); border-color: var(--ink); color: var(--panel); }
+.vcat-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 12px; }
+.vcat { display: flex; flex-direction: column; gap: 10px; min-width: 0; padding: 14px 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); color: var(--ink); font: inherit; text-align: start; cursor: pointer; }
+.vcat:hover, .vcat[aria-pressed=true] { border-color: var(--ink); }
+.vcat[aria-pressed=true] { box-shadow: inset 0 0 0 1px var(--ink); }
+.vcat-tab:focus-visible, .vcat:focus-visible { outline: 3px solid var(--palm); outline-offset: 2px; }
+.vcat-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.vcat-n { font-size: 1.5rem; font-weight: 700; }
+.vcat-rows { display: flex; flex-wrap: wrap; gap: 4px 14px; color: var(--muted); font-size: .82rem; }
+.vcat-rows .bad { color: var(--bad); } .vcat-rows .warn { color: var(--warn); }
+@media (max-width: 640px) { .vcat-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; } .vcat { padding: 12px; } .vcat-rows { flex-direction: column; } }
+.vcat-subs { margin-block: 12px; }
