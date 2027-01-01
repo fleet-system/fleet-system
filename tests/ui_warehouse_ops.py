@@ -33,7 +33,7 @@ with sync_playwright() as p:
     c, g = ctx(b); login(g)
     # ---- stock + movement through the UI
     g.goto(BASE + '#/warehouse/stock'); g.wait_for_selector('[data-op=receipt]')
-    ok(g.locator('.wh-tabs a').count() == 5, 'five tabs on the warehouse area')
+    ok(g.locator('.wh-tabs a').count() == 7, 'seven tabs on the warehouse area')
     g.click('[data-op=receipt]'); g.wait_for_selector('.modal [name=itm]')
     g.select_option('.modal [name=itm]', index=1); g.select_option('.modal [name=to]', index=1); g.fill('.modal [name=qty]', '10'); modal_save(g)
     ok(sql("select coalesce(sum(qty),0) from wh_stock") == '10.000', 'receipt of 10 reaches the balance')

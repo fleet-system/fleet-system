@@ -23,3 +23,7 @@
 .wh-scan-man input[name=code]{flex:1 1 9rem;min-height:44px}
 .wh-scan-btn{justify-self:start;align-self:start;min-height:44px}
 .wh-imp td.bad,.wh-imp .bad{color:var(--bad,#a3261b)}
+.wh-photo{display:flex;gap:12px;align-items:flex-end;flex-wrap:wrap;margin:0 0 12px}
+.wh-photo img{width:180px;height:180px;object-fit:cover;border-radius:14px;border:1px solid var(--line,#d9d2c3);background:#eee}
+.wh-item{display:inline-flex;gap:8px;align-items:center;color:inherit;min-height:44px}
+.wh-item img{width:40px;height:40px;object-fit:cover;border-radius:8px;background:#eee}

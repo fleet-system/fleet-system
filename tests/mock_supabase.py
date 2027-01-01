@@ -224,7 +224,9 @@ class H(BaseHTTPRequestHandler):
             fn = ident(rel[4:])
             args = self.body() or {}
             a = ', '.join(f"{ident(k)} => {lit(v if not isinstance(v, (dict, list)) else json.dumps(v))}" for k, v in args.items())
-            out = run_sql(f"select coalesce(to_json({fn}({a})), 'null'::json)", sub)
+            # like PostgREST: a function that returns a set answers with an array of rows
+            is_set = run_sql(f"select coalesce(bool_or(proretset and prorettype = 'record'::regtype), false) from pg_proc where proname = {lit(rel[4:])}", None) in ('t', 'true')
+            out = run_sql(f"select coalesce(json_agg(x), '[]'::json) from {fn}({a}) x" if is_set else f"select coalesce(to_json({fn}({a})), 'null'::json)", sub)
             return self.send(200, (out or 'null').encode())  # JSON text as PostgREST returns it (scalars stay quoted)
         t = ident(rel)
         if method == 'GET':

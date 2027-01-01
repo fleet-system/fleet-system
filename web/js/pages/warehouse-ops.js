@@ -7,6 +7,7 @@ import { openForm as openFormRaw, saved } from '../form.js';
 import { signSlot, loadSignatures, bindSignSlots } from '../signature.js';
 import { qrSvg, itemForm } from './warehouse.js';
 import { scanCode, scanInto, codeUrl, findItem, findLoc } from '../scan.js';
+import { latestPhotos, showPhotos, addPhoto } from '../item-photo.js';
 
 const ERR = {
   INSUFFICIENT_STOCK: 'الكمية المتوفرة لا تكفي.', LOCATION_FROZEN: 'القسم تحت جرد الآن، لا حركة عليه حتى اعتماد الجرد.', LOCATION_NOT_STORABLE: 'لا يمكن التخزين في هذا القسم.',
@@ -16,6 +17,7 @@ const ERR = {
   OVER_APPROVED: 'الكمية أكثر من المعتمدة.', LOCATION_NOT_AVAILABLE: 'هذا القسم خارج المتاح (حجر/تالف).', LOCATION_NOT_IN_WAREHOUSE: 'القسم ليس من هذا المستودع.', NO_LINES: 'أضف صنفاً واحداً على الأقل.',
   NO_PICKS: 'حدّد القسم والكمية للصرف.', COUNT_ALREADY_OPEN: 'يوجد جرد مفتوح على هذا القسم.', UNCOUNTED_LINES: 'يوجد أصناف لم تُعدّ بعد.', HOLDER_REQUIRED: 'حدّد من يستلم الأصل.',
   NOT_ASSIGNED: 'الأصل غير مسلَّم لأحد.', ASSET_NOT_AVAILABLE: 'الأصل مفقود أو مستبعد.', SITE_NOT_IN_COMPANY: 'الموقع ليس تابعاً للشركة.',
+  PO_NOT_APPROVED: 'أمر الشراء لم يُعتمد بعد.', PO_NOT_FOUND: 'أمر الشراء غير موجود.', COST_REQUIRED: 'أدخل سعر الوحدة.', BAD_LOCATION: 'حدّد القسم.',
 };
 const msg = (e) => { const m = String(e?.message || ''); const k = Object.keys(ERR).find((x) => m.includes(x)); return k ? ERR[k] : errorText(e); };
 const needsSql = (e) => /wh_|v_farm|does not exist|schema cache/i.test(String(e?.message || ''));
@@ -27,7 +29,7 @@ const AST = { in_stock: 'في المخزن', assigned: 'في العهدة', main
 const MV = { receipt: 'استلام', issue: 'صرف', transfer: 'نقل', adjust_in: 'تصحيح (زيادة)', adjust_out: 'تصحيح (نقص)', reversal: 'عكس حركة' };
 
 export function tabs(active) {
-  const t = [['', 'المستودعات والأصناف'], ['stock', 'المخزون والحركات'], ['requests', 'طلبات الصرف'], ['counts', 'الجرد'], ['assets', 'الأصول والعهدة'], ['go', 'مسح باركود']];
+  const t = [['', 'المستودعات والأصناف'], ['stock', 'المخزون والحركات'], ['receive', 'استلام المشتريات'], ['requests', 'طلبات الصرف'], ['counts', 'الجرد'], ['assets', 'الأصول والعهدة'], ['go', 'مسح باركود']];
   return html`<nav class="wh-tabs no-print" aria-label="أقسام المستودعات">${raw(t.map(([k, n]) => html`<a href="#/warehouse${k ? '/' + k : ''}" class="${k === active ? 'on' : ''}" ${raw(k === active ? 'aria-current="page"' : '')}>${n}</a>`).join(''))}</nav>`;
 }
 const head = (title, active, btns = '') => html`${raw(tabs(active))}<div class="page-head row"><h1>${title}</h1><div class="btn-row no-print">${raw(btns)}</div></div>`;
@@ -76,8 +78,11 @@ export async function renderStock(el) {
   const canEdit = api.can('edit'), reload = () => renderStock(el);
   const low = tot.filter((t) => Number(t.min_qty) > 0 && Number(t.available_qty) < Number(t.min_qty));
   const rev = new Set(mv.filter((m) => m.reverses_id).map((m) => m.reverses_id));
+  const in30 = new Date(Date.now() + 30 * 864e5).toISOString().slice(0, 10), today = new Date().toISOString().slice(0, 10);
+  const exp = bal.filter((r) => r.expiry_date && r.expiry_date <= in30).sort((x, y) => x.expiry_date.localeCompare(y.expiry_date));
   el.innerHTML = html`${raw(head('المخزون والحركات', 'stock', canEdit ? ['receipt', 'issue', 'transfer', 'adjust_in', 'adjust_out'].map((t) => html`<button class="btn ${t === 'receipt' ? 'btn-primary' : ''} btn-sm" data-op="${t}">${MV[t]}</button>`).join('') : ''))}
     ${raw(low.length ? html`<section class="panel warn"><header><h2>تحت الحد الأدنى <span class="count num">${num(low.length)}</span></h2></header><p class="pad">${raw(low.map((t) => html`<span class="tag">${t.name}: <b class="num">${num(t.available_qty, 2)}</b> من ${num(t.min_qty, 2)}</span>`).join(' '))}</p></section>` : '')}
+    ${raw(exp.length ? html`<section class="panel warn" data-exp><header><h2>صلاحية منتهية أو خلال 30 يوماً <span class="count num">${num(exp.length)}</span></h2></header><p class="pad">${raw(exp.map((r) => html`<span class="tag">${r.item_name} (${r.batch_code}): <b class="num">${date(r.expiry_date)}</b>${r.expiry_date < today ? ' منتهية' : ''} · ${num(r.qty, 2)} ${r.unit || ''}</span>`).join(' '))}</p></section>` : '')}
     <section class="panel"><header><h2>الرصيد لكل صنف</h2></header>${raw(tot.length ? html`<div class="table-wrap"><table class="log"><thead><tr><th>الصنف</th><th>الإجمالي</th><th>المتاح</th><th>الحد الأدنى</th></tr></thead><tbody>
       ${raw(tot.map((t) => html`<tr><td><b>${t.name}</b> <span class="num muted">${t.item_no}</span></td><td class="num">${num(t.total_qty, 2)} ${t.unit || ''}</td><td class="num">${num(t.available_qty, 2)}</td><td class="num">${num(t.min_qty, 2)}</td></tr>`).join(''))}</tbody></table></div>` : '<p class="muted pad">لا أصناف بعد.</p>')}</section>
     <section class="panel"><header><h2>الرصيد حسب القسم والدفعة</h2></header>${raw(bal.length ? html`<div class="table-wrap"><table class="log"><thead><tr><th>القسم</th><th>الصنف</th><th>الدفعة</th><th>الصلاحية</th><th>الكمية</th></tr></thead><tbody>
@@ -92,6 +97,53 @@ export async function renderStock(el) {
     if (!o) return; const t = o.dataset.op;
     const x = await moveForm(b, t);
     if (x) { saved('تم تسجيل الحركة'); reload(); }
+  });
+}
+
+// ---------- استلام المشتريات (أمر شراء معتمد ← قسم في المستودع) ----------
+export async function renderReceive(el, id) {
+  let b, pos, mv = [];
+  try { [b, pos] = await Promise.all([base(), api.rpc('wh_po_list', { p_id: id || null })]); } catch (e) {
+    if (/PERMISSION_DENIED/.test(String(e?.message))) el.innerHTML = html`${raw(tabs('receive'))}<div class="empty"><h1>استلام المشتريات</h1><p>هذه الصفحة لأمين المستودع ومن لديه صلاحية المشتريات.</p></div>`;
+    else fail(el, 'استلام المشتريات', e);
+    return;
+  }
+  const canEdit = api.can('edit'), canUndo = api.can('approve_maintenance'), reload = () => renderReceive(el, id);
+  const CO = { rawa: 'روى الرمال', fahad: 'عبدالرحمن الفهاد' }, PS = { approved: 'معتمد', paid: 'مسدَّد' };
+  if (!id) {
+    el.innerHTML = html`${raw(head('استلام المشتريات', 'receive'))}<p class="muted note">أوامر الشراء المعتمدة. افتح الأمر وسجّل ما وصل فعلاً ليدخل المخزون.</p>
+      <section class="panel">${raw(pos.length ? html`<div class="table-wrap"><table class="rtable"><thead><tr><th>رقم الأمر</th><th>المورد</th><th>الشركة</th><th>التاريخ</th><th>المستلَم</th></tr></thead><tbody>
+        ${raw(pos.map((p) => html`<tr><td data-l="رقم الأمر"><a class="num" href="#/warehouse/receive/${p.id}"><b>${p.po_no}</b></a></td><td data-l="المورد">${p.supplier_name}</td><td data-l="الشركة">${CO[p.company] || p.company}</td><td data-l="التاريخ" class="num">${date(p.po_date)}</td><td data-l="المستلَم">${Number(p.received_lines) ? html`${num(p.received_lines)} صنف` : 'لم يُستلم'}</td></tr>`).join(''))}</tbody></table></div>` : '<p class="muted pad">لا توجد أوامر شراء معتمدة.</p>')}</section>`;
+    el.onclick = null; return;
+  }
+  const p = pos[0];
+  if (!p) { el.innerHTML = html`${raw(tabs('receive'))}<div class="empty"><h1>الأمر غير موجود أو لم يُعتمد بعد</h1><a class="btn btn-primary" href="#/warehouse/receive">استلام المشتريات</a></div>`; return; }
+  let cats;
+  try { [mv, cats] = await Promise.all([api.get('wh_movements', { select: '*', ref_type: 'eq.purchase_order', ref_id: `eq.${id}`, order: 'seq.desc', limit: 500 }), api.get('wh_categories', { select: '*', is_active: 'eq.true', order: 'name.asc' })]); } catch (e) { fail(el, 'استلام المشتريات', e); return; }
+  const rev = new Set(mv.filter((m) => m.reverses_id).map((m) => m.reverses_id)), rec = mv.filter((m) => m.mv_type === 'receipt');
+  const over = p.total != null && Number(p.received_value) > Number(p.total) + 0.01;
+  el.innerHTML = html`${raw(tabs('receive'))}<div class="no-print print-bar"><a class="back" href="#/warehouse/receive">${icon('back')}<span>استلام المشتريات</span></a></div>
+    <div class="page-head row"><div><h1>استلام <span class="num">${p.po_no}</span></h1><p class="muted small">${p.supplier_name} · ${CO[p.company] || p.company} · ${PS[p.status] || p.status}${p.cost_center ? ' · ' + p.cost_center : ''}</p></div>
+      <div class="btn-row no-print">${raw(canEdit ? html`<button class="btn btn-primary" data-rc="add">${icon('plus')}<span>تسجيل صنف مستلَم</span></button><button class="btn" data-rc="item">صنف جديد</button>` : '')}</div></div>
+    ${raw(p.total != null ? html`<div class="wh-cards"><div class="wh-kv"><span>إجمالي الأمر</span><b class="num">${money(p.total)}</b></div><div class="wh-kv"><span>قيمة المستلَم</span><b class="num">${money(p.received_value)}</b></div></div>` : '')}
+    ${raw(over ? '<p class="note warn pad">قيمة المستلَم أكبر من إجمالي الأمر. راجع الكميات والأسعار.</p>' : '')}
+    <section class="panel"><header><h2>ما تم استلامه <span class="count num">${num(rec.filter((m) => !rev.has(m.id)).length)}</span></h2></header>${raw(rec.length ? html`<div class="table-wrap"><table class="rtable"><thead><tr><th>الصنف</th><th>القسم</th><th>الكمية</th><th>سعر الوحدة</th><th>الوقت</th><th></th></tr></thead><tbody>
+      ${raw(rec.map((m) => html`<tr><td data-l="الصنف">${nameOf(b.items, m.item_id)}</td><td data-l="القسم">${nameOf(b.locs, m.to_location_id)}</td><td data-l="الكمية" class="num">${num(m.qty, 2)}</td><td data-l="سعر الوحدة" class="num">${money(m.unit_cost)}</td><td data-l="الوقت" class="num">${dateTime(m.at)}</td><td>${raw(rev.has(m.id) ? '<span class="tag">عُكس</span>' : canUndo ? html`<button class="btn btn-sm" data-rc="undo" data-id="${m.id}">عكس</button>` : '')}</td></tr>`).join(''))}</tbody></table></div>` : '<p class="muted pad">لم يُستلم شيء بعد.</p>')}</section>`;
+  el.onclick = (e) => act(async () => {
+    const t = e.target.closest('[data-rc]'); if (!t) return; const k = t.dataset.rc;
+    if (k === 'item') { if (await itemForm(null, cats)) { saved('تمت إضافة الصنف'); reload(); } return; }
+    if (k === 'undo') { const key = uid(); if (await openForm({ title: 'عكس استلام', submitText: 'عكس', draft: false, intro: 'تخرج الكمية من المخزون بحركة معاكسة ويبقى السجل.', fields: [{ name: 'reason', label: 'السبب', required: true, full: true }], onSubmit: (v) => api.rpc('wh_po_unreceive', { p_id: t.dataset.id, p_reason: v.reason, p_key: key }) })) { saved('تم عكس الاستلام'); reload(); } return; }
+    const key = uid();
+    const done = openForm({ title: 'صنف مستلَم من ' + p.po_no, submitText: 'تسجيل الاستلام', draft: false, intro: 'إذا لم تجد الصنف في القائمة أضفه أولاً من زر «صنف جديد».',
+      fields: [{ name: 'itm', label: 'الصنف', type: 'select', required: true, options: b.items.map((i) => [i.id, `${i.name} (${i.barcode})`]) }, { name: 'to', label: 'إلى قسم', type: 'select', required: true, options: locOpts(b) },
+        { name: 'qty', label: 'الكمية المستلَمة', type: 'number', decimal: true, required: true }, { name: 'cost', label: 'سعر الوحدة (شامل الضريبة)', type: 'number', decimal: true, required: true },
+        { name: 'batch', label: 'رقم الدفعة (إن وُجد)', dir: 'ltr' }, { name: 'expiry', label: 'تاريخ الصلاحية', type: 'date' }, { name: 'note', label: 'ملاحظة', full: true }],
+      onSubmit: async (v) => {
+        const bid = v.batch ? (await api.rpc('wh_batch_save', { p_item: v.itm, p_code: v.batch, p_expiry: v.expiry || null })).id : null;
+        return api.rpc('wh_po_receive', { p_po: p.id, p_item: v.itm, p_batch: bid, p_to: v.to, p_qty: v.qty, p_cost: v.cost, p_note: v.note || null, p_key: key });
+      } });
+    scanInto('itm', itmOf(b)); scanInto('to', locOf(b), 'القسم');
+    if (await done) { saved('دخل الصنف المخزون'); reload(); }
   });
 }
 
@@ -238,17 +290,21 @@ export async function renderGo(el, code) {
     });
     return;
   }
+  const photo = it ? (await latestPhotos(it.id))[it.id] : null;
   const rows = await api.get('v_wh_balance', { select: '*', [it ? 'item_id' : 'location_id']: `eq.${(it || loc).id}`, order: it ? 'location_name.asc' : 'item_name.asc', limit: 500 });
   const tot = rows.reduce((n, r) => n + Number(r.qty), 0);
   const wname = (id) => nameOf(b.wh, id);
   const ops = !canEdit || (loc && loc.is_structural) ? [] : [['receipt', 'استلام'], ...(rows.length ? [['issue', 'صرف'], ['transfer', 'نقل']] : [])];
   el.innerHTML = html`${raw(tabs('go'))}<div class="page-head row"><div><h1>${(it || loc).name} <span class="code num">${(it || loc).barcode}</span></h1><p class="muted small">${it ? `الرصيد ${num(tot, 2)} ${it.unit || ''} · الحد الأدنى ${num(it.min_qty, 2)}` : `${wname(loc.warehouse_id)} · ${num(rows.length)} صنف`}</p></div>
     <div class="btn-row no-print">${raw(ops.map(([k, t]) => html`<button class="btn" data-go="${k}">${t}</button>`).join(''))}${raw(scanBtn)}</div></div>
+    ${raw(it && (photo || api.can('create')) ? html`<div class="wh-photo">${raw(photo ? html`<img data-photo="${photo}" alt="صورة ${it.name}">` : '')}${raw(api.can('create') ? html`<button class="btn no-print" data-go="photo">${icon('camera')}<span>${photo ? 'تغيير الصورة' : 'إضافة صورة'}</span></button>` : '')}</div>` : '')}
     <section class="panel"><header><h2>${it ? 'أين يوجد' : 'الموجود في القسم'}</h2></header>${raw(rows.length ? html`<div class="table-wrap"><table class="log"><thead><tr><th>${it ? 'القسم' : 'الصنف'}</th><th>الدفعة</th><th>الصلاحية</th><th>الكمية</th></tr></thead><tbody>
       ${raw(rows.map((r) => html`<tr><td>${it ? `${wname(r.warehouse_id)} › ${r.location_name}` : r.item_name}</td><td class="num">${r.batch_code || '—'}</td><td class="num">${r.expiry_date ? date(r.expiry_date) : '—'}</td><td class="num">${num(r.qty, 2)} ${r.unit || ''}</td></tr>`).join(''))}</tbody></table></div>` : '<p class="muted pad">لا رصيد.</p>')}</section>`;
+  showPhotos(el);
   el.onclick = (e) => act(async () => {
     const k = e.target.closest('[data-go]')?.dataset.go; if (!k) return;
     if (k === 'scan') { scan(); return; }
+    if (k === 'photo') { if (await addPhoto(it.id)) { saved('تم حفظ صورة الصنف'); reload(); } return; }
     const v = it ? { itm: it.id, ...(k !== 'receipt' && rows.length === 1 ? { from: rows[0].location_id, batch: rows[0].batch_code } : {}) } : { [k === 'receipt' ? 'to' : 'from']: loc.id, ...(k !== 'receipt' && rows.length === 1 ? { itm: rows[0].item_id, batch: rows[0].batch_code } : {}) };
     if (await moveForm(b, k, v)) { saved('تم تسجيل الحركة'); reload(); }
   });

@@ -7,6 +7,7 @@ import { openForm, confirmBox, saved } from '../form.js';
 import qrcode from '../../vendor/qrcode-generator-1.4.4.js';
 import * as ops from './warehouse-ops.js';
 import { codeUrl, scanInto } from '../scan.js';
+import { latestPhotos, showPhotos } from '../item-photo.js';
 
 export const LOC_TYPES = { section: 'قسم', shelf: 'رف', container: 'حاوية/صندوق', quarantine: 'حجر', damaged: 'تالف' };
 export const UNITS = ['حبة', 'كيس', 'كرتون', 'علبة', 'لتر', 'كجم', 'متر', 'طن', 'رول', 'طقم'];
@@ -105,6 +106,7 @@ export function labelsHtml(list) {
 
 export async function renderWarehouse(el, id, sub) {
   if (id === 'stock') return ops.renderStock(el);
+  if (id === 'receive') return ops.renderReceive(el, sub);
   if (id === 'requests') return ops.renderRequests(el, sub);
   if (id === 'counts') return ops.renderCounts(el, sub);
   if (id === 'assets') return ops.renderAssets(el, sub);
@@ -169,6 +171,7 @@ export async function renderWarehouse(el, id, sub) {
 
   // الرئيسية: المستودعات + الأصناف
   const st = el._whSt || (el._whSt = { q: '', cat: '' });
+  let photos = {}; latestPhotos().then((m) => { photos = m; if (Object.keys(m).length && el.querySelector('[data-wh-filters]') && !el.contains(document.activeElement)) draw(); });
   const active = wh.filter((x) => x.is_active);
   const cnt = (wid) => locs.filter((l) => l.warehouse_id === wid && l.is_active).length;
   const draw = () => {
@@ -185,8 +188,9 @@ export async function renderWarehouse(el, id, sub) {
         <form class="filters" data-wh-filters><label><span>بحث</span><input type="search" name="q" value="${st.q}" placeholder="اسم أو باركود"></label>
           <label><span>التصنيف</span><select name="cat"><option value="">الكل</option>${raw(cats.filter((c) => c.is_active).map((c) => html`<option value="${c.id}" ${raw(c.id === st.cat ? 'selected' : '')}>${c.name}</option>`).join(''))}</select></label></form>
         ${raw(rows.length ? html`<div class="table-wrap"><table class="log"><thead><tr><th>الصنف</th><th>الباركود</th><th>التصنيف</th><th>الوحدة</th><th>الحد الأدنى</th><th></th></tr></thead><tbody>
-          ${raw(rows.map((i) => html`<tr data-item="${i.id}"><td><b>${i.name}</b></td><td class="num" dir="ltr">${i.barcode}</td><td>${catName(i.category_id)}</td><td>${i.unit}</td><td class="num">${num(i.min_qty)}</td>
+          ${raw(rows.map((i) => html`<tr data-item="${i.id}"><td><a class="wh-item" href="#/warehouse/go/${encodeURIComponent(i.barcode)}">${raw(photos[i.id] ? html`<img data-photo="${photos[i.id]}" alt="">` : '')}<b>${i.name}</b></a></td><td class="num" dir="ltr">${i.barcode}</td><td>${catName(i.category_id)}</td><td>${i.unit}</td><td class="num">${num(i.min_qty)}</td>
             <td>${raw(canEdit ? html`<button class="btn btn-sm" data-wh="item-edit" data-id="${i.id}">تعديل</button> <button class="btn btn-sm" data-wh="item-arch" data-id="${i.id}">أرشفة</button>` : '')}</td></tr>`).join(''))}</tbody></table></div>` : '<p class="muted pad">لا توجد أصناف بهذه التصفية.</p>')}</section>`;
+    showPhotos(el);
     const f = el.querySelector('[data-wh-filters]');
     f.addEventListener('submit', (e) => e.preventDefault());
     f.addEventListener('input', (e) => { st.q = f.q.value; st.cat = f.cat.value; const pos = e.target.name === 'q' ? f.q.selectionStart : null; draw(); if (pos !== null) { const q = el.querySelector('[name=q]'); q.focus(); q.setSelectionRange(pos, pos); } });

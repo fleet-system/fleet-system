@@ -10,10 +10,11 @@ export const CATEGORY = {
   handover_photo_before: 'صورة السيارة قبل التسليم', handover_photo_after: 'صورة السيارة بعد التسليم', handover_signed_form: 'النموذج الورقي الموقّع',
   vehicle_photo: 'صورة السيارة', document_image: 'صورة وثيقة (إقامة، رخصة، استمارة، فحص)', authorization_image: 'صورة التفويض',
   housing_invoice: 'فاتورة صيانة سكن', food_invoice: 'فاتورة توريد طعام', other: 'أخرى',
-  fault_photo: 'صورة العطل', technical_report: 'تقرير فني',
+  fault_photo: 'صورة العطل', technical_report: 'تقرير فني', item_photo: 'صورة صنف',
 };
 // الفئات المناسبة لكل نوع سجل (الأولى هي الافتراضية)
 export const CATS_FOR = {
+  wh_item: ['item_photo'],
   vehicle: ['vehicle_photo', 'document_image', 'authorization_image', 'other'],
   employee: ['document_image', 'other'],
   oil_change: ['oil_invoice', 'other'],
@@ -26,7 +27,7 @@ export const CATS_FOR = {
 };
 export const ENTITY = {
   vehicle: 'سيارة', employee: 'موظف', document: 'وثيقة', authorization: 'تفويض', oil_change: 'تغيير زيت', maintenance: 'صيانة',
-  accident: 'حادث', handover: 'نموذج تسليم', housing_maintenance: 'صيانة سكن', food_supply: 'توريد طعام', maintenance_request: 'طلب صيانة',
+  accident: 'حادث', handover: 'نموذج تسليم', housing_maintenance: 'صيانة سكن', food_supply: 'توريد طعام', maintenance_request: 'طلب صيانة', wh_item: 'صنف في المستودع',
 };
 const INVOICE = ['oil_invoice', 'maintenance_invoice', 'accident_invoice', 'housing_invoice', 'food_invoice'];
 const isImage = (a) => /^image\//.test(a.mime_type || '') || /\.(jpe?g|png|webp|heic|heif)$/i.test(a.file_name);
@@ -202,7 +203,7 @@ export async function attachmentsDialog({ entity_type, entity_id, title }) {
 // ---------------------------------------------------------------------
 // مكتبة المرفقات: كل الملفات مع الفلاتر
 // ---------------------------------------------------------------------
-const OWNER_ROUTE = { vehicle: 'vehicles', employee: 'employees', oil_change: 'oil', maintenance: 'maintenance', accident: 'accidents', handover: 'handovers', housing_maintenance: 'housing', food_supply: 'food', maintenance_request: 'requests' };
+const OWNER_ROUTE = { vehicle: 'vehicles', employee: 'employees', oil_change: 'oil', maintenance: 'maintenance', accident: 'accidents', handover: 'handovers', housing_maintenance: 'housing', food_supply: 'food', maintenance_request: 'requests', wh_item: 'warehouse' };
 const libState = { cat: '', type: '', q: '' };
 
 export async function renderAttachmentsLibrary(el) {

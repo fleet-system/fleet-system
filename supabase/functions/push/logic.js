@@ -34,6 +34,24 @@ export function dailyMessage(rows) {
   return { title: 'تنبيهات وثائق السيارات', body: lines.join('\n'), url: '#/dashboard', tag: 'daily-docs' };
 }
 
+// تنبيه المستودع: أصناف تحت الحد الأدنى (v_wh_item_totals) ودفعات منتهية أو تنتهي خلال 30 يوماً (v_wh_balance)
+export const EXPIRY_DAYS = 30;
+export const dayPlus = (day, n) => new Date(Date.parse(day + 'T00:00:00Z') + n * 86400000).toISOString().slice(0, 10);
+export function stockMessage(totals, balance, day) {
+  const qty = (x) => String(Math.round(Number(x) * 100) / 100);
+  const low = (totals || []).filter((t) => Number(t.min_qty) > 0 && Number(t.available_qty) < Number(t.min_qty))
+    .sort((a, b) => Number(a.available_qty) / Number(a.min_qty) - Number(b.available_qty) / Number(b.min_qty));
+  const seen = {}; // نفس الدفعة في أكثر من قسم تُحسب مرة
+  for (const r of balance || []) if (r.expiry_date && Number(r.qty) > 0 && r.expiry_date <= dayPlus(day, EXPIRY_DAYS)) seen[r.batch_id || r.item_name + r.expiry_date] = r;
+  const exp = Object.values(seen).sort((a, b) => (a.expiry_date < b.expiry_date ? -1 : 1));
+  const gone = exp.filter((r) => r.expiry_date < day), soon = exp.filter((r) => r.expiry_date >= day);
+  const lines = [];
+  if (low.length) lines.push(`تحت الحد الأدنى: ${low.length} — ${low.slice(0, 2).map((t) => `${cut(t.name, 25)} (${qty(t.available_qty)} من ${qty(t.min_qty)})`).join('، ')}`);
+  if (gone.length) lines.push(`منتهية الصلاحية: ${gone.length} — ${cut(gone[0].item_name, 30)}`);
+  if (soon.length) lines.push(`تنتهي خلال ${EXPIRY_DAYS} يوماً: ${soon.length} — أقربها ${cut(soon[0].item_name, 30)} ${soon[0].expiry_date.replaceAll('-', '/')}`);
+  return lines.length ? { title: 'تنبيه المستودعات', body: lines.join('\n'), url: '#/warehouse/stock', tag: 'daily-stock' } : null;
+}
+
 export function requestMessage(req) {
   if (!req || req.status !== 'pending_supervisor') return null;
   const what = [req.request_no, cut(req.plate_no, 30), cut(req.fault, 70)].filter(Boolean).join(' • ');

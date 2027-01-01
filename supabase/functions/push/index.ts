@@ -3,7 +3,7 @@
 //  - daily: المهمة اليومية فقط (المفتاح x-cron-key يطابق push_private.cron_key).
 // مفاتيح الإرسال (VAPID) تُنشأ تلقائياً أول مرة وتُحفظ في push_private (لا يقرؤها إلا الخادم).
 import webpush from 'npm:web-push@3.6.7';
-import { dailyMessage, requestMessage, testMessage, isGone, sameKey, isUuid, riyadhDay } from './logic.js';
+import { dailyMessage, stockMessage, dayPlus, EXPIRY_DAYS, requestMessage, testMessage, isGone, sameKey, isUuid, riyadhDay } from './logic.js';
 
 const URL_ = Deno.env.get('SUPABASE_URL')!;
 const SRK = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
@@ -80,15 +80,22 @@ Deno.serve(async (req) => {
       const k = await keys();
       if (!sameKey(req.headers.get('x-cron-key') || '', k.cron_key)) return json({ error: 'NOT_ALLOWED' }, 403);
       const day = riyadhDay();
-      const done = await rest('GET', `push_log?kind=eq.daily&ref=eq.${day}&select=id&limit=1`);
-      if (done.length) return json({ ok: true, skipped: 'already_sent' });
-      const rows = await rest('GET', 'v_document_status?select=doc_type,subject_label,days_left,status&status=in.(expired,expiring)');
-      const msg = dailyMessage(rows);
-      if (!msg) { await log('daily', day, { sent: 0, failed: 0 }, 'nothing'); return json({ ok: true, skipped: 'nothing' }); }
-      const subs = await rest('POST', 'rpc/push_targets', { p_perm: 'view' });
-      const r = await send(subs, msg);
-      await log('daily', day, r);
-      return json({ ok: true, ...r });
+      // رسالتان مستقلتان (الوثائق، المستودعات): لكل واحدة سجلها، وتعطل واحدة لا يوقف الأخرى
+      const daily = async (kind: string, perm: string, build: () => Promise<Record<string, string> | null>) => {
+        const done = await rest('GET', `push_log?kind=eq.${kind}&ref=eq.${day}&select=id&limit=1`);
+        if (done.length) return { skipped: 'already_sent' };
+        const msg = await build();
+        if (!msg) { await log(kind, day, { sent: 0, failed: 0 }, 'nothing'); return { skipped: 'nothing' }; }
+        const r = await send(await rest('POST', 'rpc/push_targets', { p_perm: perm }), msg);
+        await log(kind, day, r);
+        return r;
+      };
+      const stock = await daily('daily-stock', 'edit', async () => stockMessage(
+        await rest('GET', 'v_wh_item_totals?select=name,min_qty,available_qty&min_qty=gt.0&limit=5000'),
+        await rest('GET', `v_wh_balance?select=item_name,batch_id,expiry_date,qty&expiry_date=lte.${dayPlus(day, EXPIRY_DAYS)}&limit=5000`), day,
+      )).catch(() => ({ skipped: 'error' }));
+      const docs = await daily('daily', 'view', async () => dailyMessage(await rest('GET', 'v_document_status?select=doc_type,subject_label,days_left,status&status=in.(expired,expiring)')));
+      return json({ ok: true, ...docs, stock });
     }
 
     const uid = await userId(req);

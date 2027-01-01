@@ -125,6 +125,7 @@ async function renderOrder(el, id) {
     <div class="btn-row">
       ${raw(p.status === 'draft' && canApprove ? html`<button class="btn btn-primary" data-po="approved">${icon('shield')}<span>اعتماد الأمر</span></button>` : '')}
       ${raw(p.status === 'approved' && canPay ? html`<button class="btn btn-primary" data-po="paid">${icon('invoice')}<span>تم السداد</span></button>` : '')}
+      ${raw(p.status !== 'draft' && (api.can('edit') || canApprove || canPay) ? html`<a class="btn" href="#/warehouse/receive/${p.id}" data-po-recv>${icon('table')}<span>استلام في المستودع</span></a>` : '')}
       <a class="btn" data-po-wa href="${waLink(p)}" target="_blank" rel="noopener">${icon('send')}<span>إرسال واتساب</span></a>
       <button class="btn" data-po="print">${icon('print')}<span>طباعة / حفظ PDF</span></button></div></div>
     ${poSheet(p, sigs)}`;
