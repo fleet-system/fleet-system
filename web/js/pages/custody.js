@@ -55,6 +55,18 @@ export async function addInvoiceForm(all) {
 }
 const st = { holder: '', project: '', plate: '', type: '', from: '', to: '', q: '' };
 
+// 1.61: تفاصيل الحركة كاملة عند الضغط على الصف
+export function detailPairs(r) {
+  const v = (x) => (x == null || x === '' ? '—' : x);
+  return [['رقم الحركة', v(r.seq_no)], ['رقم العهدة', v(r.custody_no)], ['التاريخ', date(r.entry_date)], ['صاحب العهدة', v(r.holder)], ['المشروع', v(r.project)],
+    ['اللوحة', v(r.plate_text)], ['البيان', v(r.description)], ['الحركة', v(r.movement_type)], ['المبلغ', money(r.amount)], ['رقم الفاتورة', v(r.doc_no)],
+    ['التسجيل', v(r.registered)], ['الرصيد بعد الحركة', r.balance_after == null ? '—' : money(r.balance_after)], ['ملاحظات', v(r.notes)], ['صف Excel', v(r.source_row)]];
+}
+export function showDetail(r) {
+  const dl = html`<dl class="dl">${raw(detailPairs(r).map(([k, x]) => html`<div><dt>${k}</dt><dd data-cu-d="${k}">${x}</dd></div>`).join(''))}</dl>`;
+  return confirmBox(dl, { title: 'تفاصيل الحركة', okText: 'إغلاق', cancelText: 'رجوع' });
+}
+
 export async function renderCustody(el) {
   el.innerHTML = '<div class="loading">جارٍ التحميل…</div>';
   let all, reqs = [];
@@ -101,7 +113,7 @@ export async function renderCustody(el) {
         </tbody></table></div></section>
       <section class="panel cost-list"><header><h2>الحركات</h2><span class="count num">${rows.length}</span></header>
         ${raw(rows.length ? html`<div class="table-wrap"><table class="log"><thead><tr><th>التاريخ</th><th>صاحب العهدة</th><th>المشروع</th><th>اللوحة</th><th>البيان</th><th>الحركة</th><th>رقم الفاتورة</th><th>المبلغ</th></tr></thead><tbody>
-          ${raw(rows.map((r) => html`<tr data-cu-row="${isReceipt(r) ? 'in' : 'out'}"><td class="num">${date(r.entry_date)}</td><td>${r.holder || '—'}</td><td>${r.project || '—'}</td>
+          ${raw(rows.map((r) => html`<tr data-cu-row="${isReceipt(r) ? 'in' : 'out'}" data-cu-id="${r.id}" class="cu-click" tabindex="0" title="اضغط لعرض كل التفاصيل"><td class="num">${date(r.entry_date)}</td><td>${r.holder || '—'}</td><td>${r.project || '—'}</td>
             <td>${raw(r.vehicle_id ? html`<a href="#/vehicles/${r.vehicle_id}" class="plate">${r.plate_text}</a>` : html`<span class="plate">${r.plate_text || '—'}</span>`)}</td>
             <td>${r.description || '—'}</td><td><span class="tag">${r.movement_type || '—'}</span></td><td class="num">${r.doc_no || '—'}</td><td class="num strong">${num(r.amount, 2)}</td></tr>`).join(''))}
           </tbody><tfoot><tr><td colspan="7">صرف ${money(t.out)} · استلام ${money(t.inn)} · رصيد</td><td class="num strong">${money(t.bal)}</td></tr></tfoot></table></div>` : '<p class="muted pad">لا توجد حركات بهذه التصفية.</p>')}
@@ -110,6 +122,8 @@ export async function renderCustody(el) {
   draw();
   const reload = async () => { try { await load(); } catch { /* */ } draw(); };
   el.addEventListener('click', async (e) => {
+    const tr = e.target.closest('[data-cu-id]');
+    if (tr && !e.target.closest('a,button')) { const r = all.find((x) => x.id === tr.dataset.cuId); if (r) showDetail(r); return; }
     if (e.target.closest('[data-cu-add]')) { const r = await addInvoiceForm(all); if (r) { saved('أُرسلت الفاتورة للاعتماد'); reload(); } return; }
     const ok = e.target.closest('[data-cu-ok]'), no = e.target.closest('[data-cu-no]');
     if (!ok && !no) return;

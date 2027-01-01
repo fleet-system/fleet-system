@@ -114,7 +114,7 @@ import { registerWorker } from './push.js';
 import { arabizePage } from './parts-ar.js';
 import { setQuick, bindSearch, rememberCar } from './quick.js';
 
-export const VERSION = '1.60';
+export const VERSION = '1.61';
 
 // القائمة الرئيسية (بالترتيب المطلوب). phase = المرحلة التي يُبنى فيها القسم
 export const NAV = [
