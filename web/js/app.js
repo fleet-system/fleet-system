@@ -35,6 +35,8 @@ const MODS = {
   './pages/warehouse-ops.js': () => import('./pages/warehouse-ops.js'),
   './pages/renewal.js': () => import('./pages/renewal.js'),
   './pages/qr.js': () => import('./pages/qr.js'),
+  './pages/calendar.js': () => import('./pages/calendar.js'),
+  './pages/vehicle-costs.js': () => import('./pages/vehicle-costs.js'),
 };
 const loaded = {};
 // فشل تحميل ملف الصفحة (انقطاع الإنترنت) = رسالة الاتصال المعتادة، ويُعاد المحاولة في المرة التالية
@@ -92,11 +94,14 @@ FN.renderQr = async (...a) => (await mod('./pages/qr.js')).renderQr(...a);
 FN.renderRenewalList = async (...a) => (await mod('./pages/renewal.js')).renderRenewalList(...a);
 FN.renderPlan = async (...a) => (await mod('./pages/renewal.js')).renderPlan(...a);
 FN.renderDelegates = async (...a) => (await mod('./pages/renewal.js')).renderDelegates(...a);
+FN.renderCalendar = async (...a) => (await mod('./pages/calendar.js')).renderCalendar(...a);
+FN.renderVehicleCosts = async (...a) => (await mod('./pages/vehicle-costs.js')).renderVehicleCosts(...a);
 // تحميل مسبق للوحة التحكم بعد ظهور الواجهة
 function warm() { mod('./pages/dashboard.js').catch(() => {}); }
 import { saved } from './form.js';
 import { pruneDrafts } from './drafts.js';
 import { registerWorker } from './push.js';
+import { arabizePage } from './parts-ar.js';
 
 export const VERSION = '1.56';
 
@@ -104,6 +109,7 @@ export const VERSION = '1.56';
 export const NAV = [
   { id: 'dashboard',   t: 'لوحة التحكم',              ic: 'dashboard', phase: 2 },
   { id: 'office',      t: 'مكتب الأسطول',              ic: 'people',    phase: 2 },  // 1.37: موظفين ذكاء اصطناعي، 1.38: مكتب ثلاثي الأبعاد وغرفة المتابعة
+  { id: 'calendar',    t: 'تقويم المواعيد',            ic: 'calendar',  phase: 3 },  // 1.55
   { id: 'sites',       t: 'الشركات والمواقع',          ic: 'sites',     phase: 3 },
   { id: 'vehicles',    t: 'السيارات',                  ic: 'car',       phase: 3 },
   { id: 'employees',   t: 'الموظفون',                  ic: 'people',    phase: 3, hidden: true },  // مخفي من القائمة فقط؛ الصفحة والبيانات باقية وتُفتح من ملف السيارة
@@ -117,6 +123,7 @@ export const NAV = [
   { id: 'farms',       t: 'المزارع',                    ic: 'home',      phase: 4 },  // 1.56: كل مزرعة بسياراتها ومستودعاتها وأصولها وتكلفتها (0040)
   { id: 'warehouse',   t: 'المستودعات',                 ic: 'home',      phase: 4 },  // 1.50: مستودعات وأقسام وأصناف وباركود (0035)
   { id: 'costs',       t: 'تكاليف الصيانة',             ic: 'invoice',   phase: 4 },  // 1.34: من ملف Excel
+  { id: 'vehicle-costs', t: 'تكلفة كل سيارة',          ic: 'chart',     phase: 4 },  // 1.55
   { id: 'custody',     t: 'العهدة الشخصية',            ic: 'invoice',   phase: 4, sens: true },  // 1.43: من ورقة عهدة_شخصية، يظهر لمن عنده view_sensitive
   { id: 'predict',     t: 'الصيانة التنبؤية',           ic: 'gauge',     phase: 4 },  // 1.36: توقعات بدون حساسات
   { id: 'accidents',   t: 'الحوادث',                   ic: 'alert',     phase: 4, hidden: true },  // 1.32: مخفي من القائمة بطلب المالك؛ الصفحة والبيانات باقية
@@ -131,6 +138,22 @@ export const NAV = [
   { id: 'backup',      t: 'النسخ الاحتياطي وحماية البيانات', ic: 'shield', phase: 10, admin: true },
   { id: 'settings',    t: 'الإعدادات',                 ic: 'gear',      phase: 6 },
 ];
+// 1.55: القائمة مقسمة لأصناف. أي صفحة غير مذكورة هنا تظهر تحت «أقسام أخرى» فلا تضيع
+const GROUPS = [
+  ['main', 'الرئيسية', ['dashboard', 'calendar', 'office']],
+  ['farms', 'المزارع والمستودعات', ['farms', 'warehouse']],  // 1.56
+  ['cars', 'السيارات', ['vehicles', 'documents', 'handovers', 'sites']],
+  ['care', 'الصيانة', ['requests', 'oil', 'predict']],
+  ['money', 'المصروفات', ['costs', 'vehicle-costs', 'purchase', 'custody', 'attachments']],
+  ['data', 'التقارير والبيانات', ['reports', 'excel']],
+  ['admin', 'الإدارة', ['users', 'audit', 'backup', 'settings']],
+];
+function groupedNav(user) {
+  const vis = NAV.filter((n) => !n.hidden && (!n.admin || user.is_admin) && (!n.sens || api.can('view_sensitive')));
+  const known = new Set(GROUPS.flatMap((g) => g[2]));
+  return [...GROUPS.map(([k, t, ids]) => [k, t, ids.map((id) => vis.find((n) => n.id === id)).filter(Boolean)]), ['other', 'أقسام أخرى', vis.filter((n) => !known.has(n.id))]].filter((g) => g[2].length);
+}
+const closedGroups = () => { try { return JSON.parse(localStorage.getItem('fleet-nav-closed')) || []; } catch { return []; } };
 const TABS = ['dashboard', 'vehicles', 'requests', 'documents'];
 const ADD_MENU = [
   ['vehicles?new=1', 'سيارة'], ['employees?new=1', 'موظف'], ['oil?new=1', 'تغيير زيت'], ['requests?new=1', 'طلب صيانة'],
@@ -154,7 +177,7 @@ function shell(user) {
     <div class="layout">
       <aside class="sidebar" aria-label="القائمة الرئيسية">
         <div class="brand"><span class="brand-logo"><img src="logo.png" alt="شعار شركة روى الرمال الزراعية" width="624" height="640"></span><div><b>نظام إدارة الأسطول</b><small>والمواقع الزراعية · الإصدار <span class="num">${VERSION}</span></small></div></div>
-        <nav class="nav">${raw(NAV.filter((n) => !n.hidden && (!n.admin || user.is_admin) && (!n.sens || api.can('view_sensitive'))).map((n) => navLink(n)).join(''))}</nav>
+        <nav class="nav">${raw(groupedNav(user).map(([k, t, ns]) => html`<details class="nav-group" data-group="${k}" ${raw(closedGroups().includes(k) ? '' : 'open')}><summary>${t}</summary><div>${raw(ns.map((n) => navLink(n)).join(''))}</div></details>`).join(''))}</nav>
         <button class="nav-link signout" data-act="signout">${icon('logout')}<span>تسجيل الخروج</span></button>
       </aside>
 
@@ -192,7 +215,7 @@ function shell(user) {
       <div class="sheet" hidden role="dialog" aria-modal="true" aria-label="كل الأقسام">
         <div class="sheet-panel">
           <div class="sheet-head"><b>كل الأقسام</b><button class="icon-btn" data-act="close-sheet" aria-label="إغلاق">${icon('close')}</button></div>
-          <div class="sheet-grid">${raw(NAV.filter((n) => !n.hidden && (!n.admin || user.is_admin) && (!n.sens || api.can('view_sensitive'))).map((n) => navLink(n, 'sheet-link')).join(''))}</div>
+          ${raw(groupedNav(user).map(([, t, ns]) => html`<h3 class="sheet-sec">${t}</h3><div class="sheet-grid">${raw(ns.map((n) => navLink(n, 'sheet-link')).join(''))}</div>`).join(''))}
           <button class="btn btn-ghost wide" data-act="signout">${icon('logout')}<span>تسجيل الخروج</span></button>
           <p class="muted small center">الإصدار <span class="num">${VERSION}</span></p>
         </div>
@@ -200,6 +223,11 @@ function shell(user) {
     </div>`;
 
   root.addEventListener('click', onShellClick);
+  // الأصناف المطوية تُحفظ على الجهاز (تُحسب قبل الطي لأن الحدث يسبقه)
+  $$('.nav-group > summary', root).forEach((x) => x.addEventListener('click', () => {
+    const k = x.parentElement.dataset.group, was = closedGroups().filter((y) => y !== k);
+    try { localStorage.setItem('fleet-nav-closed', JSON.stringify(x.parentElement.open ? [...was, k] : was)); } catch { /* التخزين مقفل */ }
+  }));
   $('form.search', root).addEventListener('submit', (e) => {
     e.preventDefault();
     const q = e.target.q.value.trim();
@@ -267,7 +295,8 @@ export async function loadBell() {
 }
 
 function setActive(page) {
-  $$('[data-nav]').forEach((a) => { const on = a.dataset.nav === (page === 'maintenance' ? 'requests' : page); a.classList.toggle('active', on); if (on) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });  // 1.45: الصفحة الحالية للقارئات
+  $$('[data-nav]').forEach((a) => { const on = a.dataset.nav === (page === 'maintenance' ? 'requests' : page); a.classList.toggle('active', on); if (on) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
+  const grp = $('.nav-group .active')?.closest('details'); if (grp) grp.open = true;  // 1.45: الصفحة الحالية للقارئات
 }
 
 async function route() {
@@ -321,6 +350,8 @@ async function route() {
     else if (page === 'predict') await FN.renderPredict(el);
     else if (page === 'office') await FN.renderOffice(el);
     else if (page === 'custody') await (api.can('view_sensitive') ? FN.renderCustody(el) : (el.innerHTML = html`<div class="empty"><h1>لا تملك صلاحية عرض العهدة الشخصية</h1></div>`));
+    else if (page === 'calendar') await FN.renderCalendar(el);
+    else if (page === 'vehicle-costs') await FN.renderVehicleCosts(el);
     else if (page === 'costs') await FN.renderCosts(el, { vehicle: params.get('vehicle') ?? undefined, cat: params.get('cat') ?? undefined });
     else if (nav) await FN.renderUpcoming(el, nav, id);
     else el.innerHTML = html`<div class="empty"><h1>الصفحة غير موجودة</h1><a class="btn btn-primary" href="#/dashboard">الرجوع إلى لوحة التحكم</a></div>`;
@@ -403,4 +434,5 @@ window.addEventListener('error', (e) => toast(errorText(e.error || e.message), '
 // أي عملية حفظ فشلت دون معالجة تظهر للمستخدم كرسالة خطأ واضحة بدل أن تفشل بصمت
 window.addEventListener('unhandledrejection', (e) => toast((e.reason && e.reason.code === 'NETWORK' ? 'لم تُحفظ العملية: ' : '') + errorText(e.reason), 'error'));
 document.addEventListener('click', (e) => { if (e.target.classList && e.target.classList.contains('sheet')) closeSheet(); });
+arabizePage();  // 1.55: أسماء القطع والماركات الإنجليزية تظهر بالعربي (عرض فقط)
 start();

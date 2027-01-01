@@ -1,5 +1,6 @@
 // 1.43: «العهدة الشخصية»: حركات ورقة عهدة_شخصية (جدول personal_custody) للقراءة فقط، مع فلاتر ومجاميع لكل عهدة.
 // بيانات مالية: الصفحة لمن عنده view_sensitive فقط. الصرف = movement_type «صرف»، والاستلام = «استلام عهدة».
+import { arText } from '../parts-ar.js';
 import * as api from '../api.js';
 import { html, raw } from '../ui.js';
 import { num, money, date, errorText, todayISO } from '../fmt.js';
@@ -70,7 +71,7 @@ export async function renderCustody(el) {
     const words = norm(st.q).split(/\s+/).filter(Boolean);
     const rows = all.filter((r) => (!st.holder || r.holder === st.holder) && (!st.project || r.project === st.project) && (!st.plate || r.plate_text === st.plate)
       && (!st.type || (st.type === 'in' ? isReceipt(r) : !isReceipt(r))) && (!st.from || (r.entry_date || '') >= st.from) && (!st.to || (r.entry_date || '') <= st.to)
-      && (!words.length || words.every((w) => norm([r.description, r.doc_no, r.holder, r.project, r.plate_text, r.notes].join(' ')).includes(w))));
+      && (!words.length || words.every((w) => norm([r.description, arText(r.description), r.doc_no, r.holder, r.project, r.plate_text, r.notes].join(' ')).includes(w))));
     const t = totals(rows);
     const holders = byHolder(rows);
     el.innerHTML = html`

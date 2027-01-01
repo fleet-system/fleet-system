@@ -1,6 +1,7 @@
 """Phase 4 browser test: oil, maintenance (multi items + VAT), accidents, handovers (+approve, print).
 Requires fresh fleet_ui DB and mock server. Usage: python3 -I ui_phase4.py OUTDIR"""
 import sys, os
+from datetime import date
 from playwright.sync_api import sync_playwright
 
 OUT = sys.argv[1]; os.makedirs(OUT, exist_ok=True)
@@ -134,7 +135,10 @@ with sync_playwright() as p:
     # dashboard reflects new costs this month
     pg.goto(BASE + '#/dashboard'); pg.wait_for_selector('.panels')
     t = pg.inner_text('.costs')
-    ok('1,930.00' in t and '480.50' in t, 'dashboard month costs updated (maintenance 1,930, oil 280+200.50)')
+    # seed rows are 3 and 5 days old, so early in a month they belong to the previous one
+    day = date.today().day
+    maint, oil = f'{550 + (1380 if day > 3 else 0):,.2f}', f'{200.5 + (280 if day > 5 else 0):,.2f}'
+    ok(maint in t and oil in t, f'dashboard month costs updated (maintenance {maint}, oil {oil})')
     ctx.close()
 
     # viewer cannot add

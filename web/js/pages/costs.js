@@ -1,6 +1,7 @@
 // 1.34: «تكاليف الصيانة»: الصيانة + الزيت + الكفرات + البطاريات من ملف Excel المالك في صفحة واحدة (جدول cost_lines).
 // المصدر = ملف Excel (أوراق الصيانة، غيار_الزيت، الكفرات، البطاريات)، يُحدَّث بـ sync_cost_lines (الجديد يُضاف، المعدّل يتحدّث،
 // والمحذوف من Excel يُؤرشف ولا يُحذف). كل سجل مربوط بالسيارة بمعرّفها الداخلي.
+import { arText } from '../parts-ar.js';
 import * as api from '../api.js';
 import { html, raw, icon } from '../ui.js';
 import { num, money, date, dateTime, errorText } from '../fmt.js';
@@ -52,7 +53,7 @@ export async function renderCosts(el, params = {}) {
     const words = norm(st.q).split(/\s+/).filter(Boolean);
     const rows = all.filter((r) => (!st.cat || r.category === st.cat) && (!st.site || r.site_name === st.site) && (!st.vehicle || r.vehicle_id === st.vehicle)
       && (!st.from || (r.line_date || '') >= st.from) && (!st.to || (r.line_date || '') <= st.to)
-      && (!words.length || words.every((w) => norm([r.plate_text, r.description, r.supplier, r.invoice_no, r.user_name, r.notes].join(' ')).includes(w))));
+      && (!words.length || words.every((w) => norm([r.plate_text, r.description, arText(r.description), r.supplier, r.invoice_no, r.user_name, r.notes].join(' ')).includes(w))));
     const total = sum(rows);
     const byCat = CATS.map((c) => ({ c, rows: rows.filter((r) => r.category === c) }));
     const byMonth = group(rows, (r) => (r.line_date || '').slice(0, 7).replace('-', '/')).sort((a, b) => b.k.localeCompare(a.k));

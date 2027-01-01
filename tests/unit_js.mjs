@@ -151,6 +151,25 @@ eq(o, ['السيارات', 1501, 'نص <b>&"خاص"</b>', 'VEH-1500', 3, '2026-1
   eq(r.find((x) => x.record_id === 'c2').category, 'tires', 'merge: tires category');
 }
 
+// ---- 1.55 تعريب أسماء القطع، وتكلفة كل سيارة
+{
+  const { arText } = await import('../web/js/parts-ar.js');
+  for (const [a, b] of [
+    ['بوب كات: STOP SOLENOID 12V (ES1008ZT / 1503ES-12A5)', 'بوب كات: سلونيد إيقاف المحرك 12V (ES1008ZT / 1503ES-12A5)'],
+    ['فلتر ديزل FUEL FILTER 10414-1235', 'فلتر ديزل 10414-1235'], ['قطع غيار FUEL FILTER 10414-1235', 'قطع غيار فلتر ديزل 10414-1235'],
+    ['(BELT ENG 898020247، BELT AC 897985121)', '(سير مكينة 898020247، سير مكيف 897985121)'], ['SHARA (شراع) × 1', 'شراع × 1'],
+    ['مساعد أمامي YMC SHOCK ABSORBER FRT ×1', 'مساعد أمامي واي إم سي ×1'],
+    ['user@shell.com', 'user@shell.com'], ['ب ح د DJB 1624', 'ب ح د DJB 1624'], ['DJB-1624-plate.pdf', 'DJB-1624-plate.pdf'], ['نص  عربي', 'نص  عربي'], [null, '']]) eq(arText(a), b, `arText: ${a}`);
+  const VC = await import('../web/js/vehicle-cost.js');
+  const P = [{ date: '2026-01-01', km: 1000 }, { date: '2026-04-01', km: 6000 }];
+  eq(VC.distance(P, '2026-01-01', '2026-12-31').km, 5000, 'distance between first and last reading');
+  eq([VC.distance(P.slice(0, 1), '2026-01-01', '2026-12-31'), VC.distance([...P, { date: '2026-05-01', km: 500 }], '2026-01-01', '2026-12-31')], [null, null], 'one reading or a reading going down = no guess');
+  const ex = [['v1', 'maintenance', '2026-02-01', 1000], ['v1', 'tires', '2026-08-01', 700], ['v1', 'accident', '2026-02-02', 9000], ['v2', 'oil_change', '2026-02-01', 100], [null, 'maintenance', '2026-02-01', 50], ['v1', 'maintenance', '2025-02-01', 5]]
+    .map(([vehicle_id, category, expense_date, total]) => ({ vehicle_id, category, expense_date, total }));
+  const r = VC.vehicleCosts({ vehicles: [{ id: 'v1' }, { id: 'v2' }], expenses: ex, points: { v1: P }, from: '2026-01-01', to: '2026-12-31' });
+  eq([r.total, r.unlinked, r.rows[0].total, r.rows[0].perKm, r.rows[1].perKm], [1800, 50, 1700, 0.2, null], 'vehicle cost: totals, unlinked, cost per km over the readings window only');
+}
+
 console.log(`unit_js TZ=${process.env.TZ || 'default'}: PASS ${pass}, FAIL ${fails.length}`);
 for (const f of fails) 
 console.log('  FAIL', f);

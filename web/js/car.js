@@ -2,9 +2,11 @@
 // لا تحمل قوائم النظام. كل ما يُضاف للسيارة (موقع/Excel) يظهر هنا لأنها تقرأ مباشرة من قاعدة البيانات.
 import * as api from './api.js';
 import { html, raw } from './ui.js';
+import { arabizePage } from './parts-ar.js';
 import { date, money, num, label, errorText } from './fmt.js';
 
 const root = document.getElementById('car');
+arabizePage();
 const id = new URLSearchParams(location.search).get('v') || '';
 const COST_CAT = { maintenance: 'صيانة', oil: 'زيت', tires: 'كفرات', batteries: 'بطاريات' };
 const kv = (rows) => raw(html`<dl class="car-kv">${raw(rows.filter(([, v]) => v != null && v !== '').map(([k, v]) => html`<div><dt>${k}</dt><dd>${v}</dd></div>`).join(''))}</dl>`);
