@@ -184,6 +184,14 @@ eq(o, ['السيارات', 1501, 'نص <b>&"خاص"</b>', 'VEH-1500', 3, '2026-1
   eq([e.year, e.perKm, e.left, e.oilPct], [0, null, null, null], 'vehicle hero: nothing recorded = no guess');
 }
 
+// ---- 1.60 البحث الواحد
+{
+  const { findItems } = await import('../web/js/quick.js');
+  const d = { pages: [{ id: 'oil', t: 'تغيير الزيت' }, { id: 'documents', t: 'الوثائق والتنبيهات' }, { id: 'costs', t: 'تكاليف الصيانة' }], actions: [{ id: 'oil?new=1', t: 'إضافة تغيير زيت' }], cars: [{ id: '1', plate_no: 'ب ح د DJB 1624', code: 'VEH-0001', make: 'تويوتا' }, { id: '2', plate_no: 'أ ب ج 99', code: 'VEH-1624' }] };
+  const ids = (q) => { const r = findItems(q, d); return [...r.pages, ...r.actions, ...r.cars].map((x) => x.id); };
+  eq([ids('زيت'), ids('تأمين'), ids('1624 ب ح د'), ids('1624'), ids('ا ب ج'), ids('  ')], [['oil', 'oil?new=1'], ['documents'], ['1'], ['1', '2'], ['2'], []], 'one search: pages, related words, actions, plates in any order, plate before code');
+}
+
 // ---- warehouse item import (1.59)
 {
   const ctx = { items: [{ id: 'i1', name: 'علف دجاج', barcode: 'IT-000001' }, { id: 'i2', name: 'زيت', barcode: '628100' }], cats: [{ id: 'c1', name: 'أعلاف' }],

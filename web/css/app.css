@@ -1089,3 +1089,36 @@ button.cal-cell { cursor: pointer; }
 :root .head-actions .seg .btn[aria-pressed=true] { background: var(--ink); color: var(--panel); border-color: var(--ink); }
 :root[data-theme=glass] .head-actions .seg .btn[aria-pressed=true] { background: #1F1C18; color: #fff; border-color: #1F1C18; }
 :root .bcard > a, :root .bcard > a:hover, :root .bcard .bc-fault, :root .bcard .plate { color: var(--ink); }
+
+/* 1.60: البحث الواحد (قائمة تحت حقل البحث) والوصول السريع في لوحة التحكم */
+.search { position: relative; }
+.qs { position: absolute; top: calc(100% + 8px); inset-inline: 0; z-index: 45; max-height: min(66vh, 520px); overflow: auto; overscroll-behavior: contain; padding: 8px;
+  background: var(--panel); border: 1px solid var(--line); border-radius: 16px; box-shadow: 0 18px 48px -12px rgba(19, 34, 26, .28); }
+.qs[hidden] { display: none; }
+.qs [role=group] + [role=group] { margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--line); }
+.qs p { margin: 0; padding: 4px 10px; color: var(--muted); font-size: .8rem; }
+.qs a { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 6px 10px; border-radius: 10px; color: var(--ink); text-decoration: none; }
+.qs a .ic { flex: none; width: 20px; height: 20px; color: var(--muted); }
+.qs a small { margin-inline-start: auto; color: var(--muted); font-size: .8rem; text-align: end; }
+.qs-car span { font-weight: 700; white-space: nowrap; }
+.qs a:hover, .qs a[aria-selected=true] { background: rgba(127, 127, 127, .14); }
+.qs a[aria-selected=true] { box-shadow: inset 0 0 0 2px var(--ink); }
+:root[data-theme=glass] .qs { background: #FDFAF6; }
+:root[data-theme=dark] .qs { background: #0E1A13; }
+.qk { margin-block: 0 16px; }
+.qk header { display: flex; align-items: center; gap: 4px; margin-bottom: 4px; }
+.qk h2 { margin: 0; font-size: 1rem; }
+.qk .link { min-height: 44px; padding: 0 8px; border: 0; background: none; font: inherit; cursor: pointer; }
+.qk-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.qk-row + .qk-row { margin-top: 8px; }
+.qk-row a { display: inline-flex; align-items: center; gap: 8px; flex: none; min-height: 44px; padding: 0 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); color: var(--ink); text-decoration: none; font-weight: 600; }
+.qk-row a:hover { border-color: var(--ink); }
+.qk-row .ic { width: 20px; height: 20px; }
+.qk-cars a { font-weight: 400; }
+.qk-cars small { color: var(--muted); }
+.qk-pick { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 4px 16px; margin: 0; padding: 12px 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); }
+.qk-pick legend { padding: 0 6px; color: var(--muted); font-size: .85rem; }
+.qk-pick label { display: flex; align-items: center; gap: 10px; min-height: 44px; }
+.qk-pick input { width: 20px; height: 20px; min-height: 0; flex: none; accent-color: var(--palm); }
+@media (max-width: 720px) { .qs-all small { display: none; } .qk-row { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin-inline: -16px; padding-inline: 16px; } .qk-row::-webkit-scrollbar { display: none; } .qk-pick { grid-template-columns: 1fr 1fr; gap: 0 10px; } }
+@media print { .qk { display: none; } }
