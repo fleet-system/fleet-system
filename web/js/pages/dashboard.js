@@ -7,6 +7,7 @@ import { PLACES, placeOf } from './vehicles.js';
 import { planCard, newPlan } from './renewal.js';
 import { fleetMap, bindFleetMap } from '../fleet-map.js';
 import { loadPredictions } from './predict.js';
+import { mergeCosts } from '../cost-merge.js';
 
 let lookups = null;
 async function getLookups() {
@@ -97,6 +98,21 @@ async function loadBody(body, { companies, sites }) {
     // خطة تجديد المركبة والمفوض (تظهر داخل بطاقة وثائق السيارات)
     api.get('v_renewal_plans', { select: '*', status: 'eq.active', order: 'created_at.desc' }).catch(() => null),
   ]);
+  // 1.53: تكلفة الشهر لكل فاتورة مرة واحدة: cost_lines (Excel) أساس، والقديم لا يُحسب إن كان رقم فاتورته في cost_lines
+  let trend = null;
+  try {
+    const from6 = monthKey(state.year, state.month, -5) + '-01';  // 1.54: ستة أشهر لرسم المصروفات ونسبة التغيير
+    const m0 = `${state.year}-${String(state.month).padStart(2, '0')}-01`; const m1 = state.month === 12 ? `${Number(state.year) + 1}-01-01` : `${state.year}-${String(state.month + 1).padStart(2, '0')}-01`;
+    const [vx, lo, lm, cl] = await Promise.all([api.get('v_expenses', { select: '*', expense_date: `gte.${from6}` }), api.get('oil_changes', { select: 'id,invoice_no', deleted_at: 'is.null' }), api.get('maintenance', { select: 'id,invoice_no', deleted_at: 'is.null' }), api.get('cost_lines', { select: '*', is_active: 'is.true', line_date: `gte.${from6}` })]);
+    const vById = Object.fromEntries((vrows || []).map((v) => [v.id, v]));
+    const vinfo = (id) => { const v = vById[id]; return v ? { site_id: v.site_id, site_company_id: (sites.find((x) => x.id === v.site_id) || {}).company_id || null } : null; };
+    const inScope = (x) => x.expense_date < m1 && (!state.site || x.site_id === state.site) && (!state.company || x.site_company_id === state.company);
+    const all = mergeCosts(vx, lo.concat(lm), cl, vinfo).filter(inScope);
+    const rows = all.filter((x) => x.expense_date >= m0);
+    const tot = (cats) => rows.filter((x) => cats.includes(x.category)).reduce((t, x) => t + Number(x.total || 0), 0);
+    s.cost_maintenance_month = tot(['maintenance', 'tires', 'batteries']); s.cost_oil_month = tot(['oil_change']);
+    trend = costTrend(all, state.year, state.month, todayParts());
+  } catch { /* نبقي أرقام الخادم القديمة إن تعذر الدمج */ }
   const vdocs = vehicleDocs(vrows, vdocRows);
   if (vdocs) vdocs.plans = planRows && vrows ? planRows.filter((p) => vrows.some((v) => v.id === p.vehicle_id)) : null;
   // توزيع السيارات: داخل/خارج المواقع للسيارات التي تعمل فقط، والمتوقفة والمتضررة والتي في الورشة كلٌّ في خانته (المجموع = إجمالي السيارات)
@@ -113,6 +129,7 @@ async function loadBody(body, { companies, sites }) {
 
   const mapSites = sites.filter((x) => (!state.company || x.company_id === state.company) && (!state.site || x.id === state.site));
   body.innerHTML = html`
+    ${raw(kpiRow({ s, total, place, placeTotal, monthTotal, period, trend }))}
     ${raw(fleetMap(vrows, mapSites))}
     <section class="panels">
       <article class="panel fleet" aria-labelledby="p-fleet">
@@ -144,7 +161,7 @@ ${raw(vdocs ? vdocsPanel(vdocs) : '')}
         <header><h2 id="p-costs">مصروفات الشهر <span class="num muted">${period}</span></h2></header>
         <div class="big"><span class="num">${num(monthTotal, 2)}</span><small>ر.س إجمالي المصروفات المسجلة</small></div>
         <ul class="kv list">
-          <li><span>الصيانة</span><b class="num">${money(s.cost_maintenance_month)}</b></li>
+          <li><span>الصيانة والكفرات والبطاريات</span><b class="num">${money(s.cost_maintenance_month)}</b></li>
           <li><span>تغيير الزيت</span><b class="num">${money(s.cost_oil_month)}</b></li>
           <li><span>إصلاح الحوادث</span><b class="num">${money(s.cost_accidents_month)}</b></li>
           <li><span>السكن والطعام</span><b class="num">${money(s.cost_housing_food_month)}</b></li>
@@ -186,6 +203,45 @@ ${raw(vdocs ? vdocsPanel(vdocs) : '')}
   body.removeAttribute('aria-busy');
   const pager = { limit: PAGE_ROWS }, tb = $('.followups tbody', body), more = $('.followups .fmore', body);
   if (tb) bindMore(more, pager, () => { tb.innerHTML = followRows(follow.slice(0, pager.limit), siteName, compName); more.innerHTML = String(moreRows(Math.min(pager.limit, follow.length), follow.length)); });
+}
+
+// ---------------------------------------------------------------------
+// 1.54: بطاقات الأرقام أعلى اللوحة (بأسلوب Tabler): أيقونة، رقم كبير، سطر توضيح، وشريط أو رسم صغير. كل رقم من نفس بيانات اللوحة.
+// ---------------------------------------------------------------------
+function monthKey(y, m, add = 0) { const i = y * 12 + (m - 1) + add; return `${Math.floor(i / 12)}-${String((i % 12) + 1).padStart(2, '0')}`; }
+// مجموع آخر ستة أشهر، ونسبة التغيير عن الشهر السابق. الشهر الحالي غير المكتمل يُقارن بنفس عدد الأيام من الشهر السابق
+export function costTrend(rows, y, m, today) {
+  const sum = (key, day = 31) => rows.filter((x) => x.expense_date.slice(0, 7) === key && +x.expense_date.slice(8, 10) <= day).reduce((t, x) => t + Number(x.total || 0), 0);
+  const series = [-5, -4, -3, -2, -1, 0].map((i) => ({ key: monthKey(y, m, i), total: sum(monthKey(y, m, i)) }));
+  const partial = today.y === y && today.m === m && today.d < new Date(y, m, 0).getDate();
+  const day = partial ? today.d : 31;
+  const prev = sum(monthKey(y, m, -1), day), now = sum(monthKey(y, m), day);
+  return { series, partial, prev, pct: prev > 0 ? Math.round(((now - prev) / prev) * 100) : null };
+}
+function kpiRow({ s, total, place, placeTotal, monthTotal, period, trend }) {
+  const share = (n) => (placeTotal ? Math.round((n / placeTotal) * 100) : 0);
+  const run = (place.inside || 0) + (place.outside || 0);
+  const tile = ({ href, ic, tone = '', name, value, unit = '', note, extra = '' }) => html`
+      <a class="kpi ${tone}" href="${href}">
+        <span class="kpi-top"><span class="kpi-name">${name}</span><span class="kpi-ic">${icon(ic)}</span></span>
+        <span class="kpi-val"><b class="num">${value}</b>${raw(unit ? html`<small>${unit}</small>` : '')}</span>
+        <span class="kpi-note">${raw(note)}</span>
+        ${raw(extra)}
+      </a>`;
+  const bar = (p, tone) => html`<span class="kpi-bar ${tone}" aria-hidden="true"><i style="inline-size:${p}%"></i></span>`;
+  let costNote = 'المصروفات المسجلة', spark = '';
+  if (trend) {
+    const max = Math.max(...trend.series.map((x) => x.total), 1);
+    if (trend.pct !== null) costNote = html`<span class="kpi-delta ${trend.pct > 0 ? 'up' : trend.pct < 0 ? 'down' : ''}"><span class="num" dir="ltr">${trend.pct > 0 ? '▲' : trend.pct < 0 ? '▼' : ''} ${Math.abs(trend.pct) > 999 ? '+999' : num(Math.abs(trend.pct))}%</span></span> ${trend.partial ? 'عن نفس الأيام من الشهر السابق' : 'عن الشهر السابق'}`;
+    else costNote = 'لا توجد مصروفات مسجلة في الشهر السابق للمقارنة';
+    spark = html`<span class="kpi-spark" role="img" aria-label="مصروفات آخر ستة أشهر: ${trend.series.map((x) => `${x.key.replace('-', '/')}: ${num(x.total, 0)}`).join('، ')}">${raw(trend.series.map((x, i) => html`<i class="${i === 5 ? 'now' : ''}" style="block-size:${Math.max(6, Math.round((x.total / max) * 100))}%" title="${x.key.replace('-', '/')}: ${num(x.total, 2)}"></i>`).join(''))}</span>`;
+  }
+  return html`<section class="kpis" aria-label="أهم الأرقام">
+      ${raw(tile({ href: '#/vehicles', ic: 'car', name: 'السيارات العاملة', value: num(run), unit: `من ${num(total)}`, note: html`<span class="num">${num(share(run))}%</span> من الأسطول يعمل`, extra: bar(share(run), 'ok') }))}
+      ${raw(tile({ href: '#/documents', ic: 'doc', tone: s.docs_expired ? 'is-bad' : '', name: 'وثائق منتهية', value: num(s.docs_expired), note: html`و<span class="num">${num(s.docs_expiring_30)}</span> تنتهي خلال 30 يوماً` }))}
+      ${raw(tile({ href: '#/oil', ic: 'oil', tone: s.oil_due_soon ? 'is-warn' : '', name: 'زيت مستحق', value: num(s.oil_due_soon), note: 'سيارات اقترب أو حان تغيير زيتها' }))}
+      ${raw(tile({ href: '#/costs', ic: 'invoice', name: `مصروفات ${period}`, value: num(monthTotal, 0), unit: 'ر.س', note: costNote, extra: spark }))}
+    </section>`;
 }
 
 // صفوف جدول المتابعة

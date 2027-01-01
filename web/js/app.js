@@ -98,7 +98,7 @@ import { saved } from './form.js';
 import { pruneDrafts } from './drafts.js';
 import { registerWorker } from './push.js';
 
-export const VERSION = '1.52';
+export const VERSION = '1.55';
 
 // القائمة الرئيسية (بالترتيب المطلوب). phase = المرحلة التي يُبنى فيها القسم
 export const NAV = [
@@ -114,7 +114,7 @@ export const NAV = [
   { id: 'oil',         t: 'تغيير الزيت',               ic: 'oil',       phase: 4 },
   { id: 'requests',    t: 'طلب صيانة',                 ic: 'wrench',    phase: 4 },
   { id: 'purchase',    t: 'أوامر الشراء',               ic: 'invoice',   phase: 4 },  // 1.42: توقيع موحد
-  { id: 'farms',       t: 'المزارع',                    ic: 'home',      phase: 4 },  // 1.52: كل مزرعة بسياراتها ومستودعاتها وأصولها وتكلفتها (0040)
+  { id: 'farms',       t: 'المزارع',                    ic: 'home',      phase: 4 },  // 1.55: كل مزرعة بسياراتها ومستودعاتها وأصولها وتكلفتها (0040)
   { id: 'warehouse',   t: 'المستودعات',                 ic: 'home',      phase: 4 },  // 1.50: مستودعات وأقسام وأصناف وباركود (0035)
   { id: 'costs',       t: 'تكاليف الصيانة',             ic: 'invoice',   phase: 4 },  // 1.34: من ملف Excel
   { id: 'custody',     t: 'العهدة الشخصية',            ic: 'invoice',   phase: 4, sens: true },  // 1.43: من ورقة عهدة_شخصية، يظهر لمن عنده view_sensitive
@@ -325,7 +325,7 @@ async function route() {
     else if (nav) await FN.renderUpcoming(el, nav, id);
     else el.innerHTML = html`<div class="empty"><h1>الصفحة غير موجودة</h1><a class="btn btn-primary" href="#/dashboard">الرجوع إلى لوحة التحكم</a></div>`;
   } catch (e) {
-    el.innerHTML = html`<div class="empty error"><h1>تعذر تحميل الصفحة</h1><p>${errorText(e)}</p><button class="btn btn-primary" onclick="location.reload()">إعادة المحاولة</button></div>`;
+    el.innerHTML = html`<div class="empty error" role="alert"><h1>تعذر تحميل الصفحة</h1><p>${errorText(e)}</p><p class="muted small">بياناتك محفوظة ولم يتغير شيء. جرّب مرة ثانية، وإذا استمرت المشكلة ارجع للوحة التحكم.</p><div class="row" style="gap:8px;justify-content:center"><button class="btn btn-primary" onclick="location.reload()">إعادة المحاولة</button><a class="btn btn-ghost" href="#/dashboard">لوحة التحكم</a></div></div>`;
   }
   if (el.isConnected) { host.focus({ preventScroll: true }); window.scrollTo(0, 0); }
 }

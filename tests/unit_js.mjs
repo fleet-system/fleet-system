@@ -4,6 +4,7 @@ import * as fmt from '../web/js/fmt.js';
 import * as X from '../web/js/xlsx.js';
 import * as PM from '../web/js/predict.js';
 import * as OF from '../web/js/office.js';
+import * as CM from '../web/js/cost-merge.js';
 
 let pass = 0; const fails = [];
 const eq = (got, exp, msg) => { if (JSON.stringify(got) === JSON.stringify(exp)) pass++; else fails.push(`${msg}: got ${JSON.stringify(got)} expected ${JSON.stringify(exp)}`); };
@@ -137,6 +138,20 @@ eq(o, ['السيارات', 1501, 'نص <b>&"خاص"</b>', 'VEH-1500', 3, '2026-1
   const br = OF.buildBrief(o, [{ id: 't1', agent: 'docs', status: 'needs_you', title: 'جدد' }]);
   eq([br.counts.needs_you, br.broke.length >= 2], [1, true], 'office brief: needs you + broke');
 }
+
+// ---- 1.53 mergeCosts: كل فاتورة مرة واحدة
+{
+  const vexp = [{ category: 'maintenance', record_id: 'm1', expense_date: '2026-12-01', total: 95 }, { category: 'maintenance', record_id: 'm2', expense_date: '2026-12-02', total: 40 }, { category: 'oil_change', record_id: 'o1', expense_date: '2026-12-03', total: 175 }, { category: 'accident', record_id: 'a1', expense_date: '2026-12-04', total: 500 }];
+  const legacy = [{ id: 'm1', invoice_no: 'DUP-1' }, { id: 'm2', invoice_no: 'OLD-2' }, { id: 'o1', invoice_no: null }];
+  const lines = [{ id: 'c1', category: 'maintenance', invoice_no: 'DUP-1', amount: '95', line_date: '2026-12-01', vehicle_id: 'v1' }, { id: 'c2', category: 'tires', invoice_no: 'T-1', amount: 10, line_date: '2026-12-05', vehicle_id: 'v1' }, { id: 'c3', category: 'batteries', invoice_no: 'B-1', amount: 15, line_date: null }];
+  const r = CM.mergeCosts(vexp, legacy, lines, (id) => (id === 'v1' ? { site_id: 's1', site_company_id: 'k1' } : null));
+  eq(r.length, 5, 'merge: dup legacy removed, undated line skipped');
+  eq(r.reduce((s, x) => s + x.total, 0), 95 + 40 + 175 + 500 + 10 - 0, 'merge: total counts each invoice once');
+  eq(r.find((x) => x.record_id === 'c2').site_id, 's1', 'merge: site from vehicle');
+  eq(r.find((x) => x.record_id === 'c2').category, 'tires', 'merge: tires category');
+}
+
 console.log(`unit_js TZ=${process.env.TZ || 'default'}: PASS ${pass}, FAIL ${fails.length}`);
-for (const f of fails) console.log('  FAIL', f);
+for (const f of fails) 
+console.log('  FAIL', f);
 process.exit(fails.length ? 1 : 0);

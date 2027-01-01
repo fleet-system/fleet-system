@@ -413,13 +413,17 @@ const COLS = [
   ['site_name', 'الموقع الحالي'], ['driver_name', 'السائق الحالي'], ['authorization_status', 'حالة التفويض'], ['op_state_text_sort', 'الحالة التشغيلية'],
   ['op_status', 'حالة السيارة'], ['odometer', 'قراءة العداد'], ['oil_next_odometer', 'موعد تغيير الزيت القادم'], ['reg_expiry', 'انتهاء الاستمارة'], ['insp_expiry', 'انتهاء الفحص الدوري'], ['insurance_expiry', 'انتهاء التأمين'], ['nearest_doc_expiry', 'أقرب وثيقة انتهاءً'],
 ];
-const st = { place: '', placeCompany: '', q: '', op: '', loc: '', owner: '', site: '', ins: '', insFrom: '', insTo: '', sort: 'code', dir: 1 };
+const st = { place: '', placeCompany: '', q: '', op: '', loc: '', owner: '', site: '', ins: '', insFrom: '', insTo: '', sort: 'code', dir: 1, cat: 'make', catVal: null, sub: null };
+const CATS = {
+  make: { t: 'الماركة', of: (r) => (r.make || '').trim() }, type: { t: 'النوع', of: (r) => (r.vehicle_type || '').trim() },
+  site: { t: 'الموقع', of: (r) => r.site_name || '' }, owner: { t: 'الشركة', of: (r) => r.owner_company_name || '' }, state: { t: 'الحالة', of: (r) => r.op?.text || '' },
+};
 
 export async function renderVehicles(el, params = new URLSearchParams()) {
   await data.lookups();
   // فتح القائمة من لوحة التحكم (الضغط على لون أو خانة): تُعرض سيارات تلك الخانة فقط
   if (params.has('place')) {
-    Object.assign(st, { q: '', op: '', loc: '', owner: '', ins: '', insFrom: '', insTo: '' });
+    Object.assign(st, { q: '', op: '', loc: '', owner: '', ins: '', insFrom: '', insTo: '', catVal: null, sub: null });
     st.place = PLACES.some(([k]) => k === params.get('place')) ? params.get('place') : '';
     st.site = params.get('site') || ''; st.placeCompany = params.get('company') || '';
   } else if (st.place) { st.place = ''; st.placeCompany = ''; st.site = ''; }
@@ -449,6 +453,7 @@ export async function renderVehicles(el, params = new URLSearchParams()) {
       <a class="btn" href="#/qr">${icon('print')}<span>ملصقات الباركود</span></a>
       ${raw(api.can('create') ? html`<button class="btn btn-primary" data-act="new">${icon('plus')}<span>إضافة سيارة</span></button>` : '')}
     </div>
+    <section id="vcats" class="vcats" aria-label="أصناف السيارات"></section>
     <form class="filters wide-filters" onsubmit="return false">
       <label class="grow"><span>بحث</span><input name="q" type="search" value="${st.q}" placeholder="رقم اللوحة، الرقم الداخلي، الموظف، النوع، الشركة، الموقع"></label>
       <label><span>حالة السيارة</span><select name="op">${raw(opt('', 'الكل', st.op))}${raw(Object.entries(LABELS.op_status).map(([k, t]) => opt(k, t, st.op)).join(''))}</select></label>
@@ -462,6 +467,30 @@ export async function renderVehicles(el, params = new URLSearchParams()) {
     ${raw(st.place ? html`<div class="place-chip" data-place-chip><i class="dot pl-${st.place}"></i><span>من لوحة التحكم: <b>${PLACES.find(([k]) => k === st.place)[1]}</b>${st.placeCompany ? ` · ${data.companyName(st.placeCompany)}` : ''}</span><button type="button" class="btn btn-sm" data-act="clear-place">عرض كل السيارات</button></div>` : '')}
     <div id="vt"></div>`;
 
+  // 1.54: الأصناف: بطاقات تجمع السيارات حسب النوع/الماركة/الموقع/الشركة/الحالة، والضغط على صنف يعرض سياراته
+  const drawCats = () => {
+    const by = CATS[st.cat] || CATS.make, groups = new Map();
+    for (const r of rows) { const k = by.of(r) || ''; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(r); }
+    const list = [...groups].sort((a, b) => (a[0] === '') - (b[0] === '') || b[1].length - a[1].length || a[0].localeCompare(b[0], 'ar'));
+    const subMap = new Map();  // المستوى الثاني: طرازات الماركة المختارة
+    if (st.cat === 'make' && st.catVal != null) for (const r of groups.get(st.catVal) || []) { const k = (r.model || '').trim(); subMap.set(k, (subMap.get(k) || 0) + 1); }
+    const subs = [...subMap].sort((a, b) => b[1] - a[1]);
+    $('#vcats', el).innerHTML = html`
+      <div class="vcat-tabs" role="group" aria-label="تصنيف السيارات حسب">${raw(Object.entries(CATS).filter(([, c]) => rows.some((r) => c.of(r))).map(([k, c]) => html`<button type="button" class="vcat-tab" data-cat="${k}" aria-pressed="${String(st.cat === k)}">${c.t}</button>`).join(''))}</div>
+      <div class="vcat-grid">${raw(list.map(([k, g]) => {
+        const run = g.filter((r) => ['inside', 'outside'].includes(placeOf(r))).length;
+        const exp = g.filter((r) => [r.reg?.status, r.insp?.status, r.ins.key].includes('expired')).length;
+        const oil = g.filter((r) => ['overdue', 'due', 'soon'].includes(r.oil_status)).length;
+        return html`<button type="button" class="vcat" data-catval="${k}" aria-pressed="${String(st.catVal === k)}">
+          <span class="vcat-top"><b>${k || 'غير محدد'}</b><span class="vcat-n num">${num(g.length)}</span></span>
+          <span class="vcat-rows"><span>تعمل <b class="num">${num(run)}</b></span><span class="${exp ? 'bad' : ''}">وثائق منتهية <b class="num">${num(exp)}</b></span><span class="${oil ? 'warn' : ''}">زيت مستحق <b class="num">${num(oil)}</b></span></span>
+        </button>`; }).join(''))}</div>
+      ${raw(subs.length > 1 ? html`<div class="vcat-tabs vcat-subs" role="group" aria-label="الطرازات">${raw(subs.map(([k, n]) => html`<button type="button" class="vcat-tab" data-sub="${k}" aria-pressed="${String(st.sub === k)}">${k || 'طراز غير محدد'} <span class="num">(${num(n)})</span></button>`).join(''))}</div>` : '')}
+      ${raw(st.catVal != null ? html`<div class="place-chip" data-cat-chip><span>السيارات ← ${by.t} ← <b>${st.catVal || 'غير محدد'}</b>${st.sub != null ? ` ← ${st.sub || 'غير محدد'}` : ''}</span><button type="button" class="btn btn-sm" data-act="clear-cat">عرض كل السيارات</button></div>` : '')}`;
+  };
+  if (st.catVal != null && !rows.some((r) => ((CATS[st.cat] || CATS.make).of(r) || '') === st.catVal)) { st.catVal = null; st.sub = null; }
+  drawCats();
+
   const pager = { limit: PAGE_ROWS };
   const draw = (keep) => {
     if (!keep) pager.limit = PAGE_ROWS;
@@ -469,6 +498,7 @@ export async function renderVehicles(el, params = new URLSearchParams()) {
     const day = (x) => { try { return x ? parseDate(x) : ''; } catch (_) { return ''; } };
     const insFrom = day(st.insFrom), insTo = day(st.insTo);
     let list = rows.filter((r) =>
+      (st.catVal == null || ((CATS[st.cat] || CATS.make).of(r) || '') === st.catVal) && (st.sub == null || (r.model || '').trim() === st.sub) &&
       (!st.place || placeOf(r) === st.place) && (!st.placeCompany || r.site_company_id === st.placeCompany) &&
       (!st.op || r.op_status === st.op) && (!st.loc || r.op.key === st.loc) &&
       (!st.owner || r.owner_company_id === st.owner) && (!st.site || r.site_id === st.site) && (!st.ins || r.ins.key === st.ins) &&
@@ -511,6 +541,12 @@ export async function renderVehicles(el, params = new URLSearchParams()) {
   el.onclick = async (e) => {
     const s = e.target.closest('[data-sort]');
     if (s) { const k = s.dataset.sort; st.dir = st.sort === k ? -st.dir : 1; st.sort = k; draw(); return; }
+    const ct = e.target.closest('[data-cat]'), cv = e.target.closest('[data-catval]');
+    if (ct) { st.cat = ct.dataset.cat; st.catVal = null; st.sub = null; drawCats(); draw(); $(`[data-cat=${st.cat}]`, el).focus(); return; }
+    if (cv) { const v = cv.dataset.catval; st.catVal = st.catVal === v ? null : v; st.sub = null; drawCats(); draw(); [...el.querySelectorAll('[data-catval]')].find((x) => x.dataset.catval === v)?.focus(); return; }
+    const sb = e.target.closest('[data-sub]');
+    if (sb) { const v = sb.dataset.sub; st.sub = st.sub === v ? null : v; drawCats(); draw(); [...el.querySelectorAll('[data-sub]')].find((x) => x.dataset.sub === v)?.focus(); return; }
+    if (e.target.closest('[data-act=clear-cat]')) { st.catVal = null; st.sub = null; drawCats(); draw(); return; }
     if (e.target.closest('[data-act=clear-place]')) { st.place = ''; st.placeCompany = ''; st.site = ''; location.hash = '#/vehicles'; return; }
     if (e.target.closest('[data-act=new]')) {
       const row = await addVehicle();
