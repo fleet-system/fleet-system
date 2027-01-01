@@ -16,6 +16,7 @@ sql("""insert into personal_custody (source_row, seq_no, entry_date, holder, pro
  (5,4,'2026-12-04','حامل ب','مشروع 2',null,'استلام عهدة وهمي','استلام عهدة',500,'R-2'),
  (6,5,'2026-12-05','حامل أ','مشروع 2',null,'مؤرشف','صرف',9999,'F-X')""")
 sql("update personal_custody set is_active = false where source_row = 6")
+sql("update personal_custody set notes = 'ملاحظة وهمية', custody_no = 7, balance_after = 879.5 where source_row = 3")
 db_out = sql("select sum(amount) from personal_custody where is_active and movement_type = 'صرف'")
 db_in = sql("select sum(amount) from personal_custody where is_active and movement_type like '%استلام%'")
 ok(db_out == '200.00' or float(db_out) == 200.0, f'db out 200 ({db_out})')
@@ -41,6 +42,10 @@ with sync_playwright() as p:
         ok(g.locator('[data-cu-row]').count() == 1 and float(g.inner_text('[data-cu-out]').replace(',', '')) == 79.5, f'[{w}] filter by plate')
         g.select_option('select[name=plate]', ''); g.select_option('select[name=project]', 'مشروع 2'); g.wait_for_timeout(200)
         ok(g.locator('[data-cu-row]').count() == 2, f'[{w}] filter by project')
+        g.select_option('select[name=project]', '')
+        g.locator('[data-cu-id]').filter(has_text='زيت وهمي').click(); g.wait_for_selector('[data-cu-d]')
+        ok(g.inner_text('[data-cu-d="ملاحظات"]') == 'ملاحظة وهمية' and g.inner_text('[data-cu-d="رقم العهدة"]') == '7' and '879.50' in g.inner_text('[data-cu-d="الرصيد بعد الحركة"]'), f'[{w}] row click opens full details (notes, custody no, balance)')
+        g.keyboard.press('Escape'); g.locator('.modal [data-no], .modal [data-yes]').first.click(); g.wait_for_timeout(200)
         ok(g.evaluate('document.documentElement.scrollWidth') <= w, f'[{w}] no horizontal overflow')
         g.screenshot(path=f'{OUT}/custody-{w}.png', full_page=True); c.close()
     c = b.new_context(); g = c.new_page(); login(g, 'viewer@test.local')
