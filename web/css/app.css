@@ -1000,3 +1000,45 @@ a.tabbtn { display: inline-flex; align-items: center; text-decoration: none; }
 .vcat-rows .bad { color: var(--bad); } .vcat-rows .warn { color: var(--warn); }
 @media (max-width: 640px) { .vcat-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; } .vcat { padding: 12px; } .vcat-rows { flex-direction: column; } }
 .vcat-subs { margin-block: 12px; }
+
+/* 1.55: قائمة مقسمة لأصناف، تقويم المواعيد، تكلفة كل سيارة */
+.nav-group > summary { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 36px; padding: 8px 12px 4px; font-size: 12px; font-weight: 600; cursor: pointer; list-style: none; color: inherit; opacity: .85; border-radius: 8px; }
+.nav-group > summary::-webkit-details-marker { display: none; }
+.nav-group > summary::after { content: ''; width: 7px; height: 7px; border: solid currentColor; border-width: 0 1.6px 1.6px 0; transform: rotate(45deg); transition: transform .18s ease-out; }
+.nav-group:not([open]) > summary::after { transform: rotate(135deg); }
+.nav-group > div { display: grid; gap: 2px; }
+.sheet-sec { font-size: 13px; margin: 12px 0 6px; color: var(--muted); font-weight: 600; }
+.cal-bar { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 12px; margin-block: 12px; }
+.cal-nav, .cal-filter { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.cal-nav h2 { font-size: 18px; margin: 0; min-width: 118px; text-align: center; }
+.cal-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; padding: 10px; }
+.cal-h { font-size: 12px; font-weight: 600; color: var(--muted); text-align: center; padding-block: 6px; overflow: hidden; }
+.cal-cell { display: flex; flex-direction: column; align-items: stretch; gap: 3px; min-height: 92px; padding: 6px; border: 1px solid var(--line); border-radius: 8px; background: transparent; color: var(--ink); font: inherit; text-align: start; min-width: 0; }
+.cal-cell.off { border-color: transparent; }
+button.cal-cell { cursor: pointer; }
+.cal-cell.today { border: 2px solid var(--palm); }
+.cal-cell.on { box-shadow: 0 0 0 2px var(--palm); }
+.cal-n { font-weight: 600; font-size: 13px; }
+.cal-ev { font-size: 11.5px; border-inline-start: 3px solid var(--palm); padding-inline-start: 5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cal-ev.k-oil, .cal-item.k-oil a { border-color: var(--warn); }
+.cal-ev.late, .cal-item.late a { border-color: var(--bad); }
+.cal-more { font-size: 11.5px; color: var(--muted); }
+.cal-dot { display: none; }
+.cal-list { margin-top: 12px; }
+.cal-list ul { list-style: none; margin: 0; padding: 0 12px 12px; display: grid; gap: 6px; }
+.cal-item a { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; min-height: 44px; padding: 8px 12px; border-inline-start: 4px solid var(--palm); border-radius: 8px; color: var(--ink); text-decoration: none; }
+.cal-item a:hover { background: var(--palm-ink); }
+.cal-item em { font-style: normal; font-size: 12px; color: var(--bad); margin-inline-start: auto; }
+.vc-bar { display: block; height: 4px; margin-top: 4px; border-radius: 2px; background: var(--line); overflow: hidden; }
+.vc-bar i { display: block; height: 100%; background: var(--palm); }
+@media (max-width: 640px) {
+  .cal-grid { padding: 6px; gap: 3px; }
+  .cal-h { font-size: 10px; }
+  .cal-cell { min-height: 50px; padding: 4px; align-items: center; }
+  .cal-ev, .cal-more { display: none; }
+  .cal-dot { display: grid; place-items: center; min-width: 20px; height: 20px; border-radius: 10px; font-size: 11px; background: var(--palm); color: #fff; }
+}
+@media (prefers-reduced-motion: reduce) { .nav-group > summary::after { transition: none; } }
+.page-head:has([data-cost-filters]) { grid-template-columns: minmax(0, 1fr); }
+[data-cost-filters] select, [data-cost-filters] input { min-width: 130px; }
+[data-vc] .note { margin-top: 12px; }

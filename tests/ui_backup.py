@@ -1,6 +1,7 @@
 """v1.4 browser test: «النسخ الاحتياطي وحماية البيانات» — create before update, download (json + zip with files),
 check, merge restore, full restore with explicit confirmation, undo, upload file, tampered file, admin only.
 Usage: python3 -I ui_backup.py OUTDIR   (fresh fleet_ui + mock server)"""
+from datetime import date
 import sys, os, subprocess, json, hashlib, zipfile, io
 from playwright.sync_api import sync_playwright
 OUT = sys.argv[1]; os.makedirs(OUT, exist_ok=True)
@@ -47,7 +48,7 @@ with sync_playwright() as p:
     g.fill('[name=pre_note]', 'قبل تحديث الإصدار'); g.click('[data-act=pre]'); g.wait_for_selector('[data-out=pre] .ok-box', timeout=30000)
     t = g.inner_text('[data-out=pre]')
     bk1 = sql("select backup_no from system_backups where kind='pre_update' order by created_at desc limit 1")
-    ok('تم التحقق' in t and bk1 in t and '2026' in t, f'1. success message with number {bk1}, date/time, verified')
+    ok('تم التحقق' in t and bk1 in t and str(date.today().year) in t, f'1. success message with number {bk1}, date/time, verified')
     ok(sql(f"select verified::text||'|'||(md5(payload::text)=checksum)::text||'|'||note from system_backups where backup_no='{bk1}'") == 'true|true|قبل تحديث الإصدار', '1. stored in the database, checksum verified')
     g.screenshot(path=f'{OUT}/bk-created.png', full_page=True)
     c0 = counts()

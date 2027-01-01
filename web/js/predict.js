@@ -35,7 +35,7 @@ const day = (iso) => { const [y, m, d] = String(iso).slice(0, 10).split('-').map
 export const daysBetween = (a, b) => Math.round(day(b) - day(a));
 export const addDays = (iso, n) => new Date((day(iso) + Math.round(n)) * 864e5).toISOString().slice(0, 10);
 const median = (a) => { if (!a.length) return null; const s = [...a].sort((x, y) => x - y); const i = s.length >> 1; return s.length % 2 ? s[i] : (s[i - 1] + s[i]) / 2; };
-const kmFromNotes = (s) => { const m = norm(s).match(/الممشي\s*:?\s*(\d{3,7})/); return m ? Number(m[1]) : null; };
+export const kmFromNotes = (s) => { const m = norm(s).match(/الممشي\s*:?\s*(\d{3,7})/); return m ? Number(m[1]) : null; };
 
 export function tireKind(desc) {
   const t = norm(desc);

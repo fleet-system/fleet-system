@@ -45,6 +45,7 @@ with sync_playwright() as p:
             try: tab.click(); g.wait_for_timeout(120)
             except Exception: pass
     g.goto(BASE + '#/reports'); g.wait_for_selector('.rep-head'); g.select_option('select[name=report]', 'cost_site'); g.wait_for_timeout(400)
+    g.fill('#page input[name=from]', '2026/01/01' if g.get_attribute('#page input[name=from]', 'type') == 'text' else '2026-01-01'); g.keyboard.press('Tab'); g.wait_for_timeout(600)  # the month may still be empty on its first days
     g.hover('.hb >> nth=0'); g.wait_for_timeout(100)
     g.fill('form.search input', 'ل ل ل'); g.press('form.search input', 'Enter'); g.wait_for_selector('text=نتائج البحث'); g.wait_for_timeout(300)
     ok(g.evaluate('window.__xss') is None, 'no injected script ran on 12 pages + all vehicle tabs + search + chart tooltip')
