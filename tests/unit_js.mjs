@@ -5,6 +5,7 @@ import * as X from '../web/js/xlsx.js';
 import * as PM from '../web/js/predict.js';
 import * as OF from '../web/js/office.js';
 import * as CM from '../web/js/cost-merge.js';
+import * as WI from '../web/js/wh-import.js';
 
 let pass = 0; const fails = [];
 const eq = (got, exp, msg) => { if (JSON.stringify(got) === JSON.stringify(exp)) pass++; else fails.push(`${msg}: got ${JSON.stringify(got)} expected ${JSON.stringify(exp)}`); };
@@ -183,12 +184,33 @@ eq(o, ['السيارات', 1501, 'نص <b>&"خاص"</b>', 'VEH-1500', 3, '2026-1
   eq([e.year, e.perKm, e.left, e.oilPct], [0, null, null, null], 'vehicle hero: nothing recorded = no guess');
 }
 
-// ---- 1.59 البحث الواحد
+// ---- 1.60 البحث الواحد
 {
   const { findItems } = await import('../web/js/quick.js');
   const d = { pages: [{ id: 'oil', t: 'تغيير الزيت' }, { id: 'documents', t: 'الوثائق والتنبيهات' }, { id: 'costs', t: 'تكاليف الصيانة' }], actions: [{ id: 'oil?new=1', t: 'إضافة تغيير زيت' }], cars: [{ id: '1', plate_no: 'ب ح د DJB 1624', code: 'VEH-0001', make: 'تويوتا' }, { id: '2', plate_no: 'أ ب ج 99', code: 'VEH-1624' }] };
   const ids = (q) => { const r = findItems(q, d); return [...r.pages, ...r.actions, ...r.cars].map((x) => x.id); };
   eq([ids('زيت'), ids('تأمين'), ids('1624 ب ح د'), ids('1624'), ids('ا ب ج'), ids('  ')], [['oil', 'oil?new=1'], ['documents'], ['1'], ['1', '2'], ['2'], []], 'one search: pages, related words, actions, plates in any order, plate before code');
+}
+
+// ---- warehouse item import (1.59)
+{
+  const ctx = { items: [{ id: 'i1', name: 'علف دجاج', barcode: 'IT-000001' }, { id: 'i2', name: 'زيت', barcode: '628100' }], cats: [{ id: 'c1', name: 'أعلاف' }],
+    locs: [{ id: 'L1', barcode: 'WH-001-A1' }, { id: 'L2', barcode: 'WH-001-Z', is_structural: true }], opened: new Set([WI.openKey('i1', 'L1', '')]) };
+  const H = ['ملاحظة', 'اسم الصنف', 'باركود المورد', 'التصنيف', 'الحد الأدنى', 'يتتبع بالدفعات (نعم/لا)', 'له صلاحية (نعم/لا)', 'باركود القسم', 'الكمية الموجودة', 'رقم الدفعة', 'تاريخ الصلاحية'];
+  const rows = WI.readRows([{ name: 'x', rows: [['عنوان']] }, { name: 'y', rows: [['كشف'], H,
+    [null, 'لقاح', 6281234567890, 'أدوية', '١٠', 'نعم', 'نعم', 'wh-001-a1', 5, 'B1', { serial: 46388 }], [],
+    [null, 'علف  دجاج', null, 'اعلاف', null, null, null, 'WH-001-A1', 7], [null, 'لقاح', null, null, null, null, null, 'WH-001-A1', 3, 'B2', '2027/05/01'],
+    [null, 'مسمار', null, null, 'كثير'], [null, null, '55'], [null, 'برغي', null, null, null, null, null, 'WH-9', 2], [null, 'صامولة', null, null, null, null, null, 'WH-001-Z', 2],
+    [null, 'شيء', '628100'], [null, 'لقاح'], [null, 'سماد', null, null, null, 'نعم', null, 'WH-001-A1', 2], [null, 'حبل', null, null, null, 'ربما']] }]);
+  eq(rows.length, 11, 'import: blank rows skipped, sheet found by its header');
+  const pl = WI.plan(rows, ctx), st = pl.map((r) => r.status);
+  eq(st, ['new', 'exists', 'same', 'error', 'error', 'error', 'error', 'error', 'error', 'error', 'error'], 'import: row states');
+  eq([pl[0].def.barcode, pl[0].def.min_qty, pl[0].def.track_expiry, pl[0].open.expiry, pl[0].open.loc, pl[0].newCat], ['6281234567890', 10, true, '2027-01-01', 'L1', true], 'import: numeric barcode, Arabic digits, Excel date, section');
+  eq([pl[1].itemId, pl[1].open.done, pl[1].newCat], ['i1', true, false], 'import: existing item matched by name, opening quantity not repeated');
+  eq(pl[0].line, 3, 'import: line number matches the Excel row');
+  eq([pl[3].errors[0].includes('ليس رقماً'), pl[4].errors[0], pl[5].errors[0].includes('WH-9'), pl[6].errors[0].includes('تنظيمي'), pl[7].errors[0].includes('باسم مختلف'), pl[8].errors[0].includes('مكرر'), pl[9].errors[0], pl[10].errors[0].includes('نعم أو لا')],
+    [true, 'اسم الصنف فارغ', true, true, true, true, 'اكتب رقم الدفعة', true], 'import: each bad row explains itself');
+  eq(WI.readRows([{ name: 'z', rows: [['a', 'b']] }]), null, 'import: file without the header is refused');
 }
 
 console.log(`unit_js TZ=${process.env.TZ || 'default'}: PASS ${pass}, FAIL ${fails.length}`);

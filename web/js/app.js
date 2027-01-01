@@ -114,7 +114,7 @@ import { registerWorker } from './push.js';
 import { arabizePage } from './parts-ar.js';
 import { setQuick, bindSearch, rememberCar } from './quick.js';
 
-export const VERSION = '1.59';
+export const VERSION = '1.60';
 
 // القائمة الرئيسية (بالترتيب المطلوب). phase = المرحلة التي يُبنى فيها القسم
 export const NAV = [
@@ -164,7 +164,7 @@ function groupedNav(user) {
   const known = new Set(GROUPS.flatMap((g) => g[2]));
   return [...GROUPS.map(([k, t, ids]) => [k, t, ids.map((id) => vis.find((n) => n.id === id)).filter(Boolean)]), ['other', 'أقسام أخرى', vis.filter((n) => !known.has(n.id))]].filter((g) => g[2].length);
 }
-// 1.59: صفحات وأوامر البحث الواحد والوصول السريع (نفس صلاحيات القائمة، مع الصفحات التي تُفتح من داخل غيرها)
+// 1.60: صفحات وأوامر البحث الواحد والوصول السريع (نفس صلاحيات القائمة، مع الصفحات التي تُفتح من داخل غيرها)
 function quickContext(user) {
   const extra = ['qr', 'renewal', 'delegates'].map((id) => NAV.find((n) => n.id === id));
   return { pages: [...groupedNav(user).flatMap((g) => g[2]), ...extra], actions: api.can('create') ? ADD_MENU.map(([id, t]) => ({ id, t: `إضافة ${t}` })) : [] };

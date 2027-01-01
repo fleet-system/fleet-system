@@ -6,6 +6,7 @@ import { num, errorText } from '../fmt.js';
 import { openForm, confirmBox, saved } from '../form.js';
 import qrcode from '../../vendor/qrcode-generator-1.4.4.js';
 import * as ops from './warehouse-ops.js';
+import { codeUrl, scanInto } from '../scan.js';
 
 export const LOC_TYPES = { section: 'قسم', shelf: 'رف', container: 'حاوية/صندوق', quarantine: 'حجر', damaged: 'تالف' };
 export const UNITS = ['حبة', 'كيس', 'كرتون', 'علبة', 'لتر', 'كجم', 'متر', 'طن', 'رول', 'طقم'];
@@ -76,8 +77,8 @@ export async function locationForm(w, rows, loc) {
   });
 }
 
-export async function itemForm(it, cats) {
-  return openForm({ title: it ? 'تعديل الصنف' : 'صنف جديد', recordId: it?.id,
+export async function itemForm(it, cats, preset = {}) {
+  const done = openForm({ title: it ? 'تعديل الصنف' : 'صنف جديد', recordId: it?.id,
     intro: it ? 'الباركود ثابت بعد الإنشاء.' : 'اترك الباركود فارغاً ليُنشأ رقم داخلي (IT-000001)، أو امسح باركود المورد من الصنف.',
     fields: [
       { name: 'name', label: 'اسم الصنف', required: true, full: true },
@@ -89,15 +90,17 @@ export async function itemForm(it, cats) {
       { name: 'track_batch', label: 'يُتتبع بالدفعات', type: 'checkbox' }, { name: 'track_expiry', label: 'له تاريخ صلاحية', type: 'checkbox' },
       { name: 'notes', label: 'ملاحظات', type: 'textarea', rows: 2, full: true },
     ],
-    values: it || { unit: 'حبة' },
+    values: it || { unit: 'حبة', ...preset },
     onSubmit: (v) => api.rpc('wh_item_save', { p_id: it?.id || null, p_name: v.name, p_barcode: v.barcode || null, p_category_id: v.category_id || null, p_unit: v.unit || null,
       p_min_qty: v.min_qty ?? 0, p_reorder_qty: v.reorder_qty ?? 0, p_track_batch: !!v.track_batch, p_track_expiry: !!v.track_expiry, p_last_cost: v.last_cost ?? null, p_notes: v.notes || null }),
   });
+  if (!it) scanInto('barcode', (c) => c, 'الباركود');
+  return done;
 }
 
 // ملصقات الباركود: QR + الاسم + النص (للطباعة)
 export function labelsHtml(list) {
-  return html`<div class="wh-labels">${raw(list.map((l) => html`<figure class="wh-label"><img src="${qrSvg(l.code, 5)}" alt="باركود ${l.code}" width="110" height="110"><figcaption><b>${l.title}</b><span class="num" dir="ltr">${l.code}</span>${raw(l.sub ? html`<small>${l.sub}</small>` : '')}</figcaption></figure>`).join(''))}</div>`;
+  return html`<div class="wh-labels">${raw(list.map((l) => html`<figure class="wh-label"><img src="${qrSvg(codeUrl(l.code), 5)}" alt="باركود ${l.code}" width="110" height="110"><figcaption><b>${l.title}</b><span class="num" dir="ltr">${l.code}</span>${raw(l.sub ? html`<small>${l.sub}</small>` : '')}</figcaption></figure>`).join(''))}</div>`;
 }
 
 export async function renderWarehouse(el, id, sub) {
@@ -105,6 +108,8 @@ export async function renderWarehouse(el, id, sub) {
   if (id === 'requests') return ops.renderRequests(el, sub);
   if (id === 'counts') return ops.renderCounts(el, sub);
   if (id === 'assets') return ops.renderAssets(el, sub);
+  if (id === 'go') return ops.renderGo(el, sub);
+  if (id === 'import') return (await import('./warehouse-import.js')).renderImport(el);
   const canEdit = api.can('edit');
   let wh, locs, items, cats, companies, sites;
   try {
@@ -176,7 +181,7 @@ export async function renderWarehouse(el, id, sub) {
         ${raw(active.length ? html`<div class="wh-cards">${raw(active.map((x) => html`<a class="wh-card" href="#/warehouse/${x.id}" data-wh-card="${x.id}"><b>${x.name}</b><span class="code num">${x.code}</span><small>${cname(x.company_id)}</small><small>${sname(x.site_id)} · <span class="num">${num(cnt(x.id))}</span> قسم</small></a>`).join(''))}</div>`
           : '<p class="muted pad">لا توجد مستودعات بعد. أضف أول مستودع واربطه بالشركة والمزرعة.</p>')}</section>
       <section class="panel"><header><h2>الأصناف <span class="count num">${num(rows.length)}</span></h2>
-        <div class="btn-row no-print">${raw(canEdit ? html`<button class="btn btn-sm btn-primary" data-wh="item-new">${icon('plus')}<span>صنف جديد</span></button><button class="btn btn-sm" data-wh="cat-new">تصنيف جديد</button>` : '')}<a class="btn btn-sm" href="#/warehouse/labels">ملصقات الباركود</a></div></header>
+        <div class="btn-row no-print">${raw(canEdit ? html`<button class="btn btn-sm btn-primary" data-wh="item-new">${icon('plus')}<span>صنف جديد</span></button><button class="btn btn-sm" data-wh="cat-new">تصنيف جديد</button><a class="btn btn-sm" href="#/warehouse/import">إدخال من Excel</a>` : '')}<a class="btn btn-sm" href="#/warehouse/labels">ملصقات الباركود</a></div></header>
         <form class="filters" data-wh-filters><label><span>بحث</span><input type="search" name="q" value="${st.q}" placeholder="اسم أو باركود"></label>
           <label><span>التصنيف</span><select name="cat"><option value="">الكل</option>${raw(cats.filter((c) => c.is_active).map((c) => html`<option value="${c.id}" ${raw(c.id === st.cat ? 'selected' : '')}>${c.name}</option>`).join(''))}</select></label></form>
         ${raw(rows.length ? html`<div class="table-wrap"><table class="log"><thead><tr><th>الصنف</th><th>الباركود</th><th>التصنيف</th><th>الوحدة</th><th>الحد الأدنى</th><th></th></tr></thead><tbody>

@@ -1,4 +1,4 @@
-"""1.59: quick access strip and the one search box. Usage: python3 -I ui_quick.py OUTDIR (fleet_ui reset)"""
+"""1.60: quick access strip and the one search box. Usage: python3 -I ui_quick.py OUTDIR (fleet_ui reset)"""
 import sys, os
 from playwright.sync_api import sync_playwright
 OUT = sys.argv[1]; os.makedirs(OUT, exist_ok=True)
