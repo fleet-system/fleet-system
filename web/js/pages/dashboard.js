@@ -1,3 +1,4 @@
+import { renderQuick } from '../quick.js';
 import * as api from '../api.js';
 import { html, raw, icon, $, PAGE_ROWS, moreRows, bindMore } from '../ui.js';
 import { num, money, date, label, todayParts, statusText, toWestern, errorText } from '../fmt.js';
@@ -50,8 +51,10 @@ export async function renderDashboard(el) {
           <button type="button" class="step" data-step="1" aria-label="السنة التالية">+</button></span></label>
       </form>
     </div>
+    <div id="quick"></div>
     <div id="nudge"></div>
     <div id="dash-body"><div class="loading">جارٍ تحميل الأرقام…</div></div>`;
+  renderQuick(el.querySelector('#quick'));
   backupReminder().then((h) => { const n = el.querySelector('#nudge'); if (n) n.innerHTML = h; });
 
   const f = $('form.filters', el);

@@ -112,8 +112,9 @@ import { saved } from './form.js';
 import { pruneDrafts } from './drafts.js';
 import { registerWorker } from './push.js';
 import { arabizePage } from './parts-ar.js';
+import { setQuick, bindSearch, rememberCar } from './quick.js';
 
-export const VERSION = '1.58';
+export const VERSION = '1.59';
 
 // القائمة الرئيسية (بالترتيب المطلوب). phase = المرحلة التي يُبنى فيها القسم
 export const NAV = [
@@ -162,6 +163,11 @@ function groupedNav(user) {
   const vis = NAV.filter((n) => !n.hidden && (!n.admin || user.is_admin) && (!n.sens || api.can('view_sensitive')));
   const known = new Set(GROUPS.flatMap((g) => g[2]));
   return [...GROUPS.map(([k, t, ids]) => [k, t, ids.map((id) => vis.find((n) => n.id === id)).filter(Boolean)]), ['other', 'أقسام أخرى', vis.filter((n) => !known.has(n.id))]].filter((g) => g[2].length);
+}
+// 1.59: صفحات وأوامر البحث الواحد والوصول السريع (نفس صلاحيات القائمة، مع الصفحات التي تُفتح من داخل غيرها)
+function quickContext(user) {
+  const extra = ['qr', 'renewal', 'delegates'].map((id) => NAV.find((n) => n.id === id));
+  return { pages: [...groupedNav(user).flatMap((g) => g[2]), ...extra], actions: api.can('create') ? ADD_MENU.map(([id, t]) => ({ id, t: `إضافة ${t}` })) : [] };
 }
 const closedGroups = () => { try { return JSON.parse(localStorage.getItem('fleet-nav-closed')) || []; } catch { return []; } };
 const TABS = ['dashboard', 'vehicles', 'requests', 'documents'];
@@ -238,6 +244,8 @@ function shell(user) {
     const k = x.parentElement.dataset.group, was = closedGroups().filter((y) => y !== k);
     try { localStorage.setItem('fleet-nav-closed', JSON.stringify(x.parentElement.open ? [...was, k] : was)); } catch { /* التخزين مقفل */ }
   }));
+  setQuick(quickContext(user));
+  bindSearch($('form.search', root));
   $('form.search', root).addEventListener('submit', (e) => {
     e.preventDefault();
     const q = e.target.q.value.trim();
@@ -265,7 +273,7 @@ async function onShellClick(e) {
   const b = e.target.closest('[data-act]');
   if (e.target.closest('.sheet-link')) closeSheet();
   if (e.target.closest('.pop-item')) closePops();
-  const newItem = e.target.closest('.pop-add a[href*="?new=1"]');
+  const newItem = e.target.closest('.pop-add a[href*="?new=1"], .qs a[href*="?new=1"]');
   if (newItem) {
     e.preventDefault(); closePops();
     const page = newItem.getAttribute('href').slice(2).split('?')[0];
@@ -315,6 +323,7 @@ async function route() {
   if (!user) return start();
   if (page === 'login') { location.hash = '#/dashboard'; return; }
   setActive(page);
+  if (page === 'vehicles' && /^[0-9a-f-]{36}$/.test(id || '')) rememberCar(id);
   closePops(); closeSheet();
   // كل انتقال يرسم في حاوية جديدة؛ إذا انتهى تحميل صفحة سابقة متأخراً فإنه يكتب في حاوية لم تعد معروضة،
   // فلا تظهر صفحة قديمة فوق الصفحة التي اختارها المستخدم.
@@ -368,7 +377,7 @@ async function route() {
   } catch (e) {
     el.innerHTML = html`<div class="empty error" role="alert"><h1>تعذر تحميل الصفحة</h1><p>${errorText(e)}</p><p class="muted small">بياناتك محفوظة ولم يتغير شيء. جرّب مرة ثانية، وإذا استمرت المشكلة ارجع للوحة التحكم.</p><div class="row" style="gap:8px;justify-content:center"><button class="btn btn-primary" onclick="location.reload()">إعادة المحاولة</button><a class="btn btn-ghost" href="#/dashboard">لوحة التحكم</a></div></div>`;
   }
-  if (el.isConnected) { host.focus({ preventScroll: true }); window.scrollTo(0, 0); }
+  if (el.isConnected) { if (!document.activeElement?.closest('form.search')) host.focus({ preventScroll: true }); /* لا يُسحب التركيز ممن بدأ الكتابة في البحث */ window.scrollTo(0, 0); }
 }
 
 // تنبيه «يوجد إصدار جديد»: الصفحة المفتوحة منذ مدة تبقى على النسخة القديمة حتى تُحدَّث
