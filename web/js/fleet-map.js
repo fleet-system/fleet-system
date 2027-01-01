@@ -3,7 +3,7 @@
 import { html, raw } from './ui.js';
 import { num } from './fmt.js';
 import { PLACES, placeOf } from './pages/vehicles.js';
-import { loadMapLib, webglOk, satStyle, autoDispose } from './realmap.js';
+import { loadMapLib, webglOk, satStyle, autoDispose, lite } from './realmap.js';
 import { locate } from './farm-locations.js';
 
 const PNAME = Object.fromEntries(PLACES);
@@ -85,7 +85,21 @@ export function bindFleetMap(sec) {
   sec.addEventListener('pointerout', (e) => { if (e.target.closest('[data-car]')) hide(); });
   sec.addEventListener('focusin', (e) => { const a = e.target.closest('[data-car]'); if (a) show(a); });
   sec.addEventListener('focusout', hide);
-  upgradeToReal(sec, lastHubs);
+  // 1.57: في الجوال الرسم الخفيف أولاً والقمر الصناعي بضغطة؛ وفي الكمبيوتر تُحمَّل بعد فراغ المتصفح وعند ظهورها فقط
+  const hubs = lastHubs;
+  if (lite()) {
+    if (!hubs.some((h) => h.id && locate(h.name)) || !webglOk()) return;
+    const bar = document.createElement('div'); bar.className = 'cc-map-tools';
+    bar.innerHTML = '<button type="button" class="cc-tool" data-real-map>عرض بالقمر الصناعي</button>';
+    sec.querySelector('.cc-legend').after(bar);
+    bar.firstChild.onclick = async (e) => { e.target.disabled = true; e.target.textContent = 'جارٍ تحميل الخريطة…'; await upgradeToReal(sec, hubs); if (sec.querySelector('.cc-real')) bar.remove(); else { e.target.disabled = false; e.target.textContent = 'تعذر التحميل، أعد المحاولة'; } };
+    return;
+  }
+  const io = new IntersectionObserver(([en]) => {
+    if (!en.isIntersecting) return; io.disconnect();
+    (window.requestIdleCallback || ((f) => setTimeout(f, 200)))(() => { if (sec.isConnected) upgradeToReal(sec, hubs); }, { timeout: 1500 });
+  });
+  io.observe(stage);
 }
 
 // 1.33: الخريطة الحقيقية (صور القمر الصناعي) بدل الرسم، بنفس السيارات ونفس الروابط. الرسم يبقى إن لم يتوفر WebGL.

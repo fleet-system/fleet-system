@@ -15,6 +15,7 @@ import { requestForm, mrTag } from './requests.js';
 import { mountAttachments } from '../attachments.js';
 import { vehicleRenewalInfo, licTag, newPlan, stepName } from './renewal.js';
 
+import { vehicleHero } from '../vehicle-hero.js';
 import { COST_CAT } from './costs.js';
 export const TABS = [
   ['basic', 'البيانات الأساسية'], ['driver', 'السائق ووثائقه'], ['auth', 'الملكية والتفويض'], ['docs', 'الوثائق'],
@@ -311,6 +312,7 @@ export async function renderVehicle(el, id, params) {
           <p class="muted">${raw([v.manufacture_year ? html`موديل <span class="num">${v.manufacture_year}</span>`.toString() : '', v.color ? html`${v.color}`.toString() : ''].filter(Boolean).join(' · '))}</p></div>
         ${raw(opChip(v))}<span class="pill st-${v.op_status}">${label('op_status', v.op_status)}</span>
       </div>
+      ${raw(vehicleHero({ v, odo, oil, maint, costs, lines: xcost }))}
       <dl class="vfacts">
         <div><dt>الشركة المالكة</dt><dd>${v.owner_company_name}</dd></div>
         <div><dt>الموقع الذي تعمل فيه</dt><dd>${v.site_name || '—'}</dd></div>

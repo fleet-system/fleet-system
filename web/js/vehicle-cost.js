@@ -1,7 +1,19 @@
 // 1.55: تكلفة كل سيارة وتكلفة الكيلو (حساب خالص، مختبر في unit_js). المصروفات من mergeCosts (كل فاتورة مرة واحدة)
 export const KINDS = { maintenance: 'الصيانة', oil_change: 'الزيت', tires: 'الكفرات', batteries: 'البطاريات' };
+import { kmFromNotes } from './predict.js';
 const days = (a, b) => Math.round((Date.parse(b) - Date.parse(a)) / 864e5);
 export const MIN_DAYS = 30, MIN_KM = 500;
+
+// نقاط العداد لكل سيارة: العداد الحالي، القراءات، تغيير الزيت، و«الممشى» المكتوب في فواتير الزيت
+export function odoPoints({ vehicles = [], readings = [], oil = [], lines = [] }) {
+  const points = {};
+  const add = (id, d, km) => { if (id && d && km > 0) (points[id] ||= []).push({ date: String(d).slice(0, 10), km: Number(km) }); };
+  vehicles.forEach((v) => add(v.id, v.odometer_updated_at, v.odometer));
+  readings.forEach((r) => add(r.vehicle_id, r.read_at, r.reading));
+  oil.forEach((o) => add(o.vehicle_id, o.change_date, o.odometer));
+  lines.filter((c) => c.category === 'oil').forEach((c) => add(c.vehicle_id, c.line_date, kmFromNotes(c.notes) || kmFromNotes(c.description)));
+  return points;
+}
 
 // المسافة بين أول وآخر قراءة داخل الفترة. قراءة واحدة أو فترة قصيرة أو قراءة غير منطقية = لا يوجد حساب (بدون تخمين)
 export function distance(pts, from, to) {

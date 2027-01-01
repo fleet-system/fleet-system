@@ -97,13 +97,23 @@ FN.renderDelegates = async (...a) => (await mod('./pages/renewal.js')).renderDel
 FN.renderCalendar = async (...a) => (await mod('./pages/calendar.js')).renderCalendar(...a);
 FN.renderVehicleCosts = async (...a) => (await mod('./pages/vehicle-costs.js')).renderVehicleCosts(...a);
 // تحميل مسبق للوحة التحكم بعد ظهور الواجهة
+// 1.57: تجهيز ملف الصفحة لحظة لمس رابطها (بأسلوب instant.page) فتفتح أسرع
+const PAGE_MOD = { oil: 'ops', maintenance: 'ops', accidents: 'ops', housing: 'camp', food: 'camp', delegates: 'renewal' };
+function prepare(e) {
+  const a = e.target.closest?.('a[href^="#/"]'); if (!a) return;
+  const [p, id] = a.getAttribute('href').slice(2).split('?')[0].split('/');
+  const path = `./pages/${p === 'vehicles' && id ? 'vehicle' : PAGE_MOD[p] || p}.js`;
+  if (MODS[path]) mod(path).catch(() => {});
+}
+document.addEventListener('pointerover', prepare, { passive: true });
+document.addEventListener('pointerdown', prepare, { passive: true });
 function warm() { mod('./pages/dashboard.js').catch(() => {}); }
 import { saved } from './form.js';
 import { pruneDrafts } from './drafts.js';
 import { registerWorker } from './push.js';
 import { arabizePage } from './parts-ar.js';
 
-export const VERSION = '1.56';
+export const VERSION = '1.58';
 
 // القائمة الرئيسية (بالترتيب المطلوب). phase = المرحلة التي يُبنى فيها القسم
 export const NAV = [
@@ -120,7 +130,7 @@ export const NAV = [
   { id: 'oil',         t: 'تغيير الزيت',               ic: 'oil',       phase: 4 },
   { id: 'requests',    t: 'طلب صيانة',                 ic: 'wrench',    phase: 4 },
   { id: 'purchase',    t: 'أوامر الشراء',               ic: 'invoice',   phase: 4 },  // 1.42: توقيع موحد
-  { id: 'farms',       t: 'المزارع',                    ic: 'home',      phase: 4 },  // 1.56: كل مزرعة بسياراتها ومستودعاتها وأصولها وتكلفتها (0040)
+  { id: 'farms',       t: 'المزارع',                    ic: 'home',      phase: 4 },  // 1.58: كل مزرعة بسياراتها ومستودعاتها وأصولها وتكلفتها (0040)
   { id: 'warehouse',   t: 'المستودعات',                 ic: 'home',      phase: 4 },  // 1.50: مستودعات وأقسام وأصناف وباركود (0035)
   { id: 'costs',       t: 'تكاليف الصيانة',             ic: 'invoice',   phase: 4 },  // 1.34: من ملف Excel
   { id: 'vehicle-costs', t: 'تكلفة كل سيارة',          ic: 'chart',     phase: 4 },  // 1.55
@@ -141,7 +151,7 @@ export const NAV = [
 // 1.55: القائمة مقسمة لأصناف. أي صفحة غير مذكورة هنا تظهر تحت «أقسام أخرى» فلا تضيع
 const GROUPS = [
   ['main', 'الرئيسية', ['dashboard', 'calendar', 'office']],
-  ['farms', 'المزارع والمستودعات', ['farms', 'warehouse']],  // 1.56
+  ['farms', 'المزارع والمستودعات', ['farms', 'warehouse']],  // 1.58
   ['cars', 'السيارات', ['vehicles', 'documents', 'handovers', 'sites']],
   ['care', 'الصيانة', ['requests', 'oil', 'predict']],
   ['money', 'المصروفات', ['costs', 'vehicle-costs', 'purchase', 'custody', 'attachments']],

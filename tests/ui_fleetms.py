@@ -28,7 +28,7 @@ with sync_playwright() as p:
             g.reload(); g.wait_for_selector('.panels'); ok(not g.locator('.sidebar [data-nav=oil]').is_visible(), 'folded group remembered')
             g.goto(BASE + '#/oil'); g.wait_for_timeout(600); ok(g.locator('.sidebar [data-nav=oil]').is_visible(), 'group of the open page unfolds')
         else:
-            g.click('[data-act=more]'); g.wait_for_selector('.sheet:not([hidden])'); ok(g.locator('.sheet-sec').count() == 6, 'mobile: sections in «المزيد»'); g.screenshot(path=f'{OUT}/menu-mobile.png'); g.click('[data-act=close-sheet]')
+            g.click('[data-act=more]'); g.wait_for_selector('.sheet:not([hidden])'); ok(g.locator('.sheet-sec').count() == 7, 'mobile: sections in «المزيد»'); g.screenshot(path=f'{OUT}/menu-mobile.png'); g.click('[data-act=close-sheet]')
         g.goto(BASE + '#/costs'); g.wait_for_selector('.cost-list')
         t = g.inner_text('.cost-list')
         ok('سلونيد إيقاف المحرك 12V (ES1008ZT)' in t and 'فلتر ديزل 10414-1235' in t and 'SOLENOID' not in t, f'{tag}: part names in Arabic, part numbers kept')

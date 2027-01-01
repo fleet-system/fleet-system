@@ -14,6 +14,7 @@ import { signSlot, loadSignatures, bindSignSlots } from '../signature.js';
 const STATUS = Object.entries(LABELS.mr_status);
 const TAG = { new: 't-no_date', pending_supervisor: 't-expiring', approved: 't-valid', in_progress: 't-mr-progress', completed: 't-mr-done', rejected: 't-expired' };
 export const mrTag = (s) => html`<span class="tag ${TAG[s] || ''}">${label('mr_status', s)}</span>`;
+const DONE_MSG = 'تأكيد إنجاز الصيانة؟ بعد الإكمال تُقفل بيانات الطلب، ويمكن تسجيل فاتورة الصيانة وإرفاق صورها.', DONE_OPT = { title: 'إنجاز الصيانة', okText: 'تم الإنجاز' };
 const OPEN = ['new', 'pending_supervisor'];
 const subjectOf = (r) => {
   const v = data.vehicleById(r.vehicle_id);
@@ -123,6 +124,32 @@ async function decide(row) {
   });
 }
 
+// 1.57: لوحة الطلبات بأعمدة حسب الحالة (بأسلوب LubeLogger)، وعلى كل بطاقة زر الخطوة التالية فقط حسب صلاحية المستخدم
+const DONE_SHOWN = 10;
+const COLUMNS = [['wait', 'بانتظار الاعتماد', OPEN], ['approved', 'معتمد', ['approved']], ['work', 'قيد الصيانة', ['in_progress']], ['done', 'مكتمل', ['completed']]];
+const nextStep = (r) => {
+  if (r.status === 'new' && api.can('edit')) return ['send', 'إرسال للاعتماد'];
+  if (r.status === 'pending_supervisor' && api.can('approve_maintenance')) return ['decide', 'اعتماد أو رفض'];
+  if (r.status === 'approved' && api.can('edit')) return ['start', 'بدء الصيانة'];
+  if (r.status === 'in_progress' && api.can('edit')) return ['done', 'تم الإنجاز'];
+  return null;
+};
+export const daysAgo = (iso, today) => { const n = Math.round((Date.parse(today) - Date.parse(iso)) / 864e5); return n <= 0 ? 'اليوم' : n === 1 ? 'أمس' : n === 2 ? 'منذ يومين' : `منذ ${num(n)} ${n <= 10 ? 'أيام' : 'يوماً'}`; };
+function requestBoard(list) {
+  const rejected = list.filter((r) => r.status === 'rejected').length;
+  return html`<div class="board" role="region" aria-label="لوحة طلبات الصيانة" tabindex="0">${raw(COLUMNS.map(([k, t, states]) => {
+    const all = list.filter((r) => states.includes(r.status)), rows = k === 'done' ? all.slice(0, DONE_SHOWN) : all;
+    return html`<section class="bcol b-${k}" data-col="${k}"><h2>${t} <span class="count num">${num(all.length)}</span></h2>
+      ${raw(rows.map((r) => { const a = nextStep(r), end = r.status === 'completed' && r.completed_at; return html`<article class="bcard">
+        <a href="#/requests/${r.id}"><span class="bc-top"><b class="plate">${r.plate_no || r.equipment_text || '—'}</b><span class="code">${r.request_no}</span></span>
+          <span class="bc-fault">${short(r.fault, 90)}</span>
+          <span class="bc-meta">${[r.model, r.site_id ? data.siteName(r.site_id) : r.project_text].filter(Boolean).join(' · ') || '—'}</span>
+          <span class="bc-meta">${end ? `اكتمل ${daysAgo(r.completed_at.slice(0, 10), todayISO())}` : daysAgo(r.request_date, todayISO())}${r.status === 'new' ? ' · لم يُرسل بعد' : ''}</span></a>
+        ${raw(a ? html`<button class="btn btn-sm" data-row-act="${a[0]}" data-id="${r.id}">${a[1]}</button>` : '')}</article>`; }).join('') || '<p class="bc-none">لا يوجد</p>')}
+      ${raw(all.length > rows.length ? html`<p class="bc-none">و<span class="num">${num(all.length - rows.length)}</span> طلب أقدم في «جدول»</p>` : '')}</section>`;
+  }).join(''))}</div>${raw(rejected ? html`<p class="muted small">طلبات مرفوضة: <b class="num">${num(rejected)}</b> (تظهر في «جدول»)</p>` : '')}`;
+}
+
 // ---------------------------------------------------------------------
 // القائمة
 // ---------------------------------------------------------------------
@@ -134,7 +161,7 @@ export async function renderRequests(el, id, params) {
   catch (e) { if (needsSql(e)) { el.innerHTML = String(sqlNote); return; } throw e; }
   const open = (r) => { location.hash = `#/requests/${r.id}`; };
   renderList({
-    el, rows, title: 'طلبات الصيانة', addLabel: 'طلب صيانة جديد',
+    el, rows, title: 'طلبات الصيانة', addLabel: 'طلب صيانة جديد', board: requestBoard, boardKey: 'fleet-requests-view',
     dateOf: (r) => r.request_date, siteOf: (r) => r.site_id,
     searchText: (r) => `${r.request_no} ${r.plate_no || ''} ${r.equipment_text || ''} ${r.model || ''} ${r.project_text || ''} ${r.site_id ? data.siteName(r.site_id) : ''} ${r.driver_name || ''} ${r.fault || ''} ${data.vehicleById(r.vehicle_id)?.code || ''}`,
     extraFilter: { label: 'الحالة', options: STATUS, test: (r, x) => r.status === x },
@@ -161,7 +188,16 @@ export async function renderRequests(el, id, params) {
       if (k === 'view') open(r);
       if (k === 'print') location.hash = `#/requests/${r.id}?print=1`;
       if (k === 'att') await attachmentsDialog({ entity_type: 'maintenance_request', entity_id: r.id, title: `مرفقات ${r.request_no}` });
-      if (k === 'edit' && await requestForm(null, r)) { saved(); renderRequests(el, null, new URLSearchParams()); }
+      const again = () => renderRequests(el, null, new URLSearchParams());
+      if (k === 'edit' && await requestForm(null, r)) { saved(); again(); }
+      const move = async (status, msg) => {
+        try { await api.update('maintenance_requests', { id: `eq.${r.id}` }, { status }); saved(msg); await again(); return true; }
+        catch (e) { toast(errorText(e), 'error'); return false; }
+      };
+      if (k === 'send' && await move('pending_supervisor', 'أُرسل الطلب لاعتماد المشرف')) notifyRequest(r.id);
+      if (k === 'decide' && await decide(r)) { saved('تم تسجيل القرار'); again(); }
+      if (k === 'start') await move('in_progress', 'الطلب الآن قيد الصيانة');
+      if (k === 'done' && await confirmBox(DONE_MSG, DONE_OPT)) await move('completed', 'اكتملت الصيانة');
     },
     empty: 'لا توجد طلبات صيانة بعد. اضغط «طلب صيانة جديد».',
   });
@@ -280,7 +316,7 @@ async function renderRequest(el, id, params) {
     if (a === 'send') { await setStatus('pending_supervisor', 'أُرسل الطلب لاعتماد المشرف'); notifyRequest(r.id); }
     if (a === 'decide' && await decide(r)) { saved('تم تسجيل القرار'); reload(); }
     if (a === 'start') await setStatus('in_progress', 'الطلب الآن قيد الصيانة');
-    if (a === 'done' && await confirmBox('تأكيد إنجاز الصيانة؟ بعد الإكمال تُقفل بيانات الطلب، ويمكن تسجيل فاتورة الصيانة وإرفاق صورها.', { title: 'إنجاز الصيانة', okText: 'تم الإنجاز' })) await setStatus('completed', 'اكتملت الصيانة');
+    if (a === 'done' && await confirmBox(DONE_MSG, DONE_OPT)) await setStatus('completed', 'اكتملت الصيانة');
     if (a === 'invoice') {
       const m = await maintForm(r.vehicle_id);
       if (m?.id) { await api.update('maintenance_requests', { id: `eq.${r.id}` }, { maintenance_id: m.id }); saved('تم تسجيل الفاتورة وربطها بالطلب'); reload(); }

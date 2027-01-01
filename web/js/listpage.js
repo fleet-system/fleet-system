@@ -7,7 +7,7 @@ import { confirmBox, saved } from './form.js';
 
 /**
  * opts: { el, title, rows, dateOf(row)->'YYYY-MM-DD', searchText(row), siteOf(row), columns:[[label, fn(row), cls?]],
- *         totalOf(row)?, addLabel?, onAdd?, actions(row)->[[label, key, primary?]], onAction(key,row), extraFilter?{label,options,test}, empty }
+ *         totalOf(row)?, board?(list)->html (عرض بأعمدة مع زر تبديل إلى الجدول، 1.57), boardKey?, addLabel?, onAdd?, actions(row)->[[label, key, primary?]], onAction(key,row), extraFilter?{label,options,test}, empty }
  */
 export function renderList(opts) {
   const { el } = opts;
@@ -17,7 +17,7 @@ export function renderList(opts) {
   const opt = (v, t, cur) => html`<option value="${v}" ${raw(String(v) === String(cur) ? 'selected' : '')}>${t}</option>`;
   el.innerHTML = html`
     <div class="page-head row"><h1>${opts.title} <span class="count num">${num(opts.rows.length)}</span></h1>
-      <div class="head-actions"><button class="btn btn-ghost" data-list-csv title="تنزيل الجدول الظاهر (بعد الفلاتر) بصيغة CSV يفتح في Excel">${icon('table')}<span>تصدير CSV</span></button>
+      <div class="head-actions">${raw(opts.board ? html`<div class="seg" role="group" aria-label="طريقة العرض"><button type="button" class="btn" data-view="board">أعمدة</button><button type="button" class="btn" data-view="table">جدول</button></div>` : '')}<button class="btn btn-ghost" data-list-csv title="تنزيل الجدول الظاهر (بعد الفلاتر) بصيغة CSV يفتح في Excel">${icon('table')}<span>تصدير CSV</span></button>
       ${raw(opts.onAdd && api.can('create') ? html`<button class="btn btn-primary" data-list-add>${icon('plus')}<span>${opts.addLabel}</span></button>` : '')}</div></div>
     ${raw(opts.note ? html`<p class="muted note">${opts.note}</p>` : '')}
     <form class="filters wide-filters" onsubmit="return false">
@@ -33,6 +33,8 @@ export function renderList(opts) {
 
   const pager = { limit: PAGE_ROWS };
   let shown = [];
+  let view = 'table';
+  if (opts.board) { view = 'board'; try { view = localStorage.getItem(opts.boardKey) || 'board'; } catch { /* التخزين مقفل */ } }
   const draw = (keep) => {
     if (!keep) pager.limit = PAGE_ROWS;
     const q = st.q.trim().toLowerCase();
@@ -51,6 +53,8 @@ export function renderList(opts) {
       tot.innerHTML = html`<span>${num(list.length)} سجل</span><b class="num">الإجمالي: ${money(list.reduce((s, r) => s + Number(opts.totalOf(r) || 0), 0))}</b>`;
     }
     if (opts.summary) $('.list-summary', el).innerHTML = list.length ? String(opts.summary(list)) : '';
+    el.querySelectorAll('[data-view]').forEach((b) => b.setAttribute('aria-pressed', b.dataset.view === view));
+    if (view === 'board' && list.length) { $('.list-body', el).innerHTML = String(opts.board(list)); return; }
     $('.list-body', el).innerHTML = list.length ? html`<div class="table-wrap"><table class="rtable">
       <thead><tr>${raw(opts.columns.map(([t]) => html`<th>${t}</th>`).join(''))}<th><span class="sr">إجراءات</span></th></tr></thead>
       <tbody>${raw(list.slice(0, pager.limit).map((r) => html`<tr>${raw(opts.columns.map(([t, fn, cls]) => html`<td data-l="${t}" class="${cls || ''}">${fn(r) ?? '—'}</td>`).join(''))}
@@ -64,6 +68,8 @@ export function renderList(opts) {
   el.onclick = async (e) => {
     if (e.target.closest('[data-list-add]')) { await opts.onAdd(); return; }
     if (e.target.closest('[data-list-csv]')) { csvDownload(opts, shown); return; }
+    const vw = e.target.closest('[data-view]');
+    if (vw) { view = vw.dataset.view; try { localStorage.setItem(opts.boardKey, view); } catch { /* التخزين مقفل */ } draw(); return; }
     const b = e.target.closest('[data-row-act]'); if (!b) return;
     const row = opts.rows.find((r) => r.id === b.dataset.id);
     await opts.onAction(b.dataset.rowAct, row);

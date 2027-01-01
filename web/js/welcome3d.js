@@ -1,12 +1,12 @@
 // 1.33: الترحيب الحقيقي: الكرة الأرضية بصور القمر الصناعي ثم نزول سينمائي على مزارعكم الحقيقية (realmap.js)،
 // وإن لم تصل الصور (بدون إنترنت) أو لم يتوفر WebGL يعمل المشهد المرسوم أدناه، ثم بديل CSS.
-import { loadMapLib, webglOk, satStyle, autoDispose, prefetchTiles } from './realmap.js';
+import { loadMapLib, webglOk, satStyle, autoDispose, prefetchTiles, lite } from './realmap.js';
 import { FARM_LOCATIONS } from './farm-locations.js';
 const FARM_NAMES = { nursery: 'مشتل الغملاس', ghamlas: 'مزرعة الغملاس', aram: 'مزرعة ارم', baraka: 'مزرعة البركة' };
 
 export async function startWelcome(host) {
   if (!host || navigator.webdriver) return; // الاختبارات الآلية: بدون رسم ثقيل
-  if (!webglOk()) return;
+  if (lite() || !webglOk()) return; // 1.57: الجوال بخلفية خفيفة حتى لا يثقل الدخول
   let ml;
   try { ml = await loadMapLib(); } catch { return startScene(host); }
   if (!host.isConnected) return;

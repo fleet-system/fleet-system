@@ -146,7 +146,7 @@ with sync_playwright() as p:
     ok(sql('select count(*) from maintenance_requests') == '3', 'previous requests kept when creating a new one')
 
     # ---------- list, search, filters
-    g.goto(BASE + '#/requests'); g.wait_for_selector('.list-body')
+    g.goto(BASE + '#/requests'); g.wait_for_selector('.list-body'); g.click('[data-view=table]')
     ok(g.locator('.list-body tbody tr').count() == 3, 'list shows 3 requests')
     ok('تاريخ آخر تغيير' in g.inner_text('.list-body thead') and '2026/09/01' in g.inner_text('.list-body'), 'list shows «تاريخ آخر تغيير» column')
     ok('لم يُعتمد' in g.inner_text('.list-summary'), 'list warns about requests not approved / not finished')

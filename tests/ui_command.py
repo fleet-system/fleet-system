@@ -26,6 +26,10 @@ with sync_playwright() as p:
         g.goto(BASE); g.wait_for_selector('form.login-card')
         ok(g.evaluate("document.documentElement.dataset.theme") == 'glass', f'[{w}] warm glass is the default (1.32)')
         ok(g.locator('.w3d .w3d-fallback').count() == 1, f'[{w}] CSS fallback scene present')
+        if w < 1000:  # 1.57: الجوال بخلفية خفيفة: لا خريطة ولا three.js ولا صور
+            g.wait_for_timeout(2500)
+            ok(g.locator('.w3d-canvas, .w3d-map').count() == 0 and g.evaluate("!window.maplibregl && !performance.getEntriesByType('resource').some(r => r.name.includes('three'))"), f'[{w}] phone login stays light (no map, no 3D library)')
+            ok(g.locator('.login-card button[type=submit]').is_visible(), f'[{w}] login form usable'); overflow(g, w, 'login'); g.screenshot(path=f'{OUT}/login-{w}.png'); c.close(); continue
         try: g.wait_for_selector('.w3d-canvas.on', timeout=20000); drew = True
         except Exception: drew = False
         ok(drew, f'[{w}] no satellite tiles (offline) -> drawn 3D scene instead (local three.js)')
@@ -47,7 +51,7 @@ with sync_playwright() as p:
     # 1ب) مع صور القمر الصناعي (صور بديلة في الاختبار): الكرة الأرضية والنزول على المزارع الأربع
     from PIL import Image as _I
     tile = os.path.join(OUT, 'tile.jpg'); _I.new('RGB', (256, 256), (190, 150, 100)).save(tile)
-    for w, h in [(390, 844), (1360, 900)]:
+    for w, h in [(1360, 900)]:
         c, g = new_ctx(b, w, h, real=True)
         seen = []
         g.route('**/World_Imagery/**', lambda r, *a: (seen.append(r.request.url), r.fulfill(path=tile, content_type='image/jpeg', headers={'Access-Control-Allow-Origin': '*'})))
@@ -79,7 +83,12 @@ with sync_playwright() as p:
     # 3) خريطة المزارع الحية = نفس بيانات السيارات
     for w in (1360, 390):
         c, g = new_ctx(b, w, 900); login(g)
-        g.goto(f'{BASE}#/dashboard'); g.wait_for_selector('[data-fleet-map] .cc-real .cc-farm [data-car]'); g.wait_for_timeout(600)
+        g.goto(f'{BASE}#/dashboard'); g.wait_for_selector('[data-fleet-map] [data-car]', state='attached')
+        if w < 600:  # 1.57: الجوال خفيف: الرسم أولاً، والقمر الصناعي بضغطة
+            g.wait_for_selector('[data-real-map]'); g.wait_for_timeout(1500)
+            ok(g.locator('.cc-real').count() == 0 and g.evaluate('!window.maplibregl'), f'[{w}] map library not loaded until asked')
+            g.click('[data-real-map]')
+        g.wait_for_selector('[data-fleet-map] .cc-real .cc-farm [data-car]'); g.wait_for_timeout(600)
         ok(g.locator('[data-fleet-map] svg').count() == 0, f'[{w}] real satellite map replaced the drawing')
         ok(g.locator('.cc-real .cc-farm').count() == 4, f'[{w}] 4 farms placed at their real locations')
         n_db = int(sql('select count(*) from v_vehicles_overview'))
