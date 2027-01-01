@@ -85,9 +85,9 @@
 @media screen and (max-width: 999px), screen and (pointer: coarse) {
   :root[data-theme=glass] { --glass-blur: none; --panel: #F7F2EC; }
   :root .topbar, :root .tabbar, :root .sheet, :root .modal, :root .cc-map, :root .panel, :root .table-wrap, :root .pop, :root .login-card { -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }
-  :root[data-theme=glass] .topbar { background: rgba(248, 243, 237, .97); }
-  :root[data-theme=glass] .tabbar { background: rgba(251, 246, 240, .97); }
+  :root[data-theme=glass] .topbar { background: #F8F3ED !important; }
+  :root[data-theme=glass] .tabbar { background: #FBF6F0 !important; }
   :root[data-theme=glass] .login-card { background: rgba(251, 246, 240, .96); }
-  :root[data-theme=dark] .topbar, :root[data-theme=dark] .tabbar { background: rgba(8, 20, 14, .97); }
+  :root[data-theme=dark] .topbar, :root[data-theme=dark] .tabbar { background: #08140E !important; }
   .cc-map *, .cc-map *::before, .cc-map *::after, .w3d-fallback, :root[data-theme=dark] body::before { animation: none !important; }
 }

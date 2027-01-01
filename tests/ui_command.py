@@ -26,6 +26,10 @@ with sync_playwright() as p:
         g.goto(BASE); g.wait_for_selector('form.login-card')
         ok(g.evaluate("document.documentElement.dataset.theme") == 'glass', f'[{w}] warm glass is the default (1.32)')
         ok(g.locator('.w3d .w3d-fallback').count() == 1, f'[{w}] CSS fallback scene present')
+        if w < 1000:  # 1.57: الجوال بخلفية خفيفة: لا خريطة ولا three.js ولا صور
+            g.wait_for_timeout(2500)
+            ok(g.locator('.w3d-canvas, .w3d-map').count() == 0 and g.evaluate("!window.maplibregl && !performance.getEntriesByType('resource').some(r => r.name.includes('three'))"), f'[{w}] phone login stays light (no map, no 3D library)')
+            ok(g.locator('.login-card button[type=submit]').is_visible(), f'[{w}] login form usable'); overflow(g, w, 'login'); g.screenshot(path=f'{OUT}/login-{w}.png'); c.close(); continue
         try: g.wait_for_selector('.w3d-canvas.on', timeout=20000); drew = True
         except Exception: drew = False
         ok(drew, f'[{w}] no satellite tiles (offline) -> drawn 3D scene instead (local three.js)')
@@ -47,7 +51,7 @@ with sync_playwright() as p:
     # 1ب) مع صور القمر الصناعي (صور بديلة في الاختبار): الكرة الأرضية والنزول على المزارع الأربع
     from PIL import Image as _I
     tile = os.path.join(OUT, 'tile.jpg'); _I.new('RGB', (256, 256), (190, 150, 100)).save(tile)
-    for w, h in [(390, 844), (1360, 900)]:
+    for w, h in [(1360, 900)]:
         c, g = new_ctx(b, w, h, real=True)
         seen = []
         g.route('**/World_Imagery/**', lambda r, *a: (seen.append(r.request.url), r.fulfill(path=tile, content_type='image/jpeg', headers={'Access-Control-Allow-Origin': '*'})))
