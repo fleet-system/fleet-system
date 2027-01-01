@@ -16,3 +16,10 @@
 .wh-kv span{font-size:.85rem;opacity:.75}
 .sg-row{display:flex;flex-wrap:wrap;gap:1rem;padding:.5rem}
 .panel.warn{border-color:#c9731a}
+.wh-cam{position:relative;border-radius:14px;overflow:hidden;background:#1b1b1b;aspect-ratio:4/3;max-height:48vh;width:100%}
+.wh-cam video{width:100%;height:100%;object-fit:cover;display:block}
+.wh-cam i{position:absolute;inset:18% 12%;border:3px solid #fff;border-radius:14px;opacity:.85;pointer-events:none}
+.wh-scan-man{display:flex;gap:8px;flex-wrap:wrap}
+.wh-scan-man input[name=code]{flex:1 1 9rem;min-height:44px}
+.wh-scan-btn{justify-self:start;align-self:start;min-height:44px}
+.wh-imp td.bad,.wh-imp .bad{color:var(--bad,#a3261b)}

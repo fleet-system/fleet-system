@@ -5,7 +5,8 @@ import { html, raw, icon, toast } from '../ui.js';
 import { num, money, date, dateTime, errorText } from '../fmt.js';
 import { openForm as openFormRaw, saved } from '../form.js';
 import { signSlot, loadSignatures, bindSignSlots } from '../signature.js';
-import { qrSvg } from './warehouse.js';
+import { qrSvg, itemForm } from './warehouse.js';
+import { scanCode, scanInto, codeUrl, findItem, findLoc } from '../scan.js';
 
 const ERR = {
   INSUFFICIENT_STOCK: 'الكمية المتوفرة لا تكفي.', LOCATION_FROZEN: 'القسم تحت جرد الآن، لا حركة عليه حتى اعتماد الجرد.', LOCATION_NOT_STORABLE: 'لا يمكن التخزين في هذا القسم.',
@@ -26,7 +27,7 @@ const AST = { in_stock: 'في المخزن', assigned: 'في العهدة', main
 const MV = { receipt: 'استلام', issue: 'صرف', transfer: 'نقل', adjust_in: 'تصحيح (زيادة)', adjust_out: 'تصحيح (نقص)', reversal: 'عكس حركة' };
 
 export function tabs(active) {
-  const t = [['', 'المستودعات والأصناف'], ['stock', 'المخزون والحركات'], ['requests', 'طلبات الصرف'], ['counts', 'الجرد'], ['assets', 'الأصول والعهدة']];
+  const t = [['', 'المستودعات والأصناف'], ['stock', 'المخزون والحركات'], ['requests', 'طلبات الصرف'], ['counts', 'الجرد'], ['assets', 'الأصول والعهدة'], ['go', 'مسح باركود']];
   return html`<nav class="wh-tabs no-print" aria-label="أقسام المستودعات">${raw(t.map(([k, n]) => html`<a href="#/warehouse${k ? '/' + k : ''}" class="${k === active ? 'on' : ''}" ${raw(k === active ? 'aria-current="page"' : '')}>${n}</a>`).join(''))}</nav>`;
 }
 const head = (title, active, btns = '') => html`${raw(tabs(active))}<div class="page-head row"><h1>${title}</h1><div class="btn-row no-print">${raw(btns)}</div></div>`;
@@ -41,6 +42,31 @@ async function base() {
   return { wh, locs, items, sites, companies };
 }
 const locOpts = (b, storable = true) => b.locs.filter((l) => !storable || !l.is_structural).map((l) => [l.id, `${nameOf(b.wh, l.warehouse_id)} › ${l.name} (${l.code})`]);
+
+const itmOf = (b) => (c) => findItem(b.items, c)?.id;
+const locOf = (b) => (c) => findLoc(b.locs, c)?.id;
+
+// نموذج الحركة (من صفحة المخزون أو بعد مسح الباركود). values: { itm, from, to }
+function moveForm(b, t, values = {}) {
+  const adj = t.startsWith('adjust'), isIn = t === 'receipt' || t === 'adjust_in', isOut = t === 'issue' || t === 'adjust_out' || t === 'transfer';
+  const key = uid(); // نفس المفتاح عند إعادة المحاولة حتى لا تتكرر الحركة
+  const done = openForm({ title: MV[t], submitText: 'تسجيل', draft: false, values, intro: adj ? 'التصحيح اليدوي يحتاج صلاحية الاعتماد وسبباً.' : '',
+    fields: [{ name: 'itm', label: 'الصنف', type: 'select', required: true, options: b.items.map((i) => [i.id, `${i.name} (${i.barcode})`]) },
+      ...(isOut ? [{ name: 'from', label: t === 'transfer' ? 'من قسم' : 'من قسم', type: 'select', required: true, options: locOpts(b) }] : []),
+      ...(isIn || t === 'transfer' ? [{ name: 'to', label: t === 'transfer' ? 'إلى قسم' : 'إلى قسم', type: 'select', required: true, options: locOpts(b) }] : []),
+      { name: 'qty', label: 'الكمية', type: 'number', decimal: true, required: true },
+      { name: 'batch', label: 'رقم الدفعة (إن وُجد)', dir: 'ltr' }, { name: 'expiry', label: 'تاريخ الصلاحية', type: 'date' },
+      ...(t === 'receipt' ? [{ name: 'cost', label: 'سعر الوحدة (اختياري)', type: 'number', decimal: true }] : []),
+      ...(t === 'issue' ? [{ name: 'site', label: 'المزرعة / الموقع', type: 'select', placeholder: '— بدون —', options: b.sites.map((s) => [s.id, s.name]) }] : []),
+      { name: 'reason', label: adj ? 'السبب (إلزامي)' : 'ملاحظة', required: adj, full: true }],
+    onSubmit: async (v) => {
+      let bid = null;
+      if (v.batch) bid = (await api.rpc('wh_batch_save', { p_item: v.itm, p_code: v.batch, p_expiry: v.expiry || null })).id;
+      return api.rpc('wh_move', { p_type: t, p_item: v.itm, p_batch: bid, p_from: v.from || null, p_to: v.to || null, p_qty: v.qty, p_cost: v.cost ?? null, p_reason: v.reason || null, p_vehicle: null, p_site: v.site || null, p_key: key });
+    } });
+  scanInto('itm', itmOf(b)); scanInto('from', locOf(b), 'القسم'); scanInto('to', locOf(b), 'القسم');
+  return done;
+}
 
 // ---------- المخزون والحركات ----------
 export async function renderStock(el) {
@@ -64,21 +90,7 @@ export async function renderStock(el) {
     if (r) { const x = await openForm({ title: 'عكس حركة', submitText: 'عكس', draft: false, intro: 'تُسجَّل حركة معاكسة ولا تُحذف الأصلية.', fields: [{ name: 'reason', label: 'السبب', required: true, full: true }],
       onSubmit: (v) => api.rpc('wh_reverse', { p_id: r.dataset.rev, p_reason: v.reason, p_key: uid() }) }); if (x) { saved('تم عكس الحركة'); reload(); } return; }
     if (!o) return; const t = o.dataset.op;
-    const adj = t.startsWith('adjust'), isIn = t === 'receipt' || t === 'adjust_in', isOut = t === 'issue' || t === 'adjust_out' || t === 'transfer';
-    const x = await openForm({ title: MV[t], submitText: 'تسجيل', draft: false, intro: adj ? 'التصحيح اليدوي يحتاج صلاحية الاعتماد وسبباً.' : '',
-      fields: [{ name: 'itm', label: 'الصنف', type: 'select', required: true, options: b.items.map((i) => [i.id, `${i.name} (${i.barcode})`]) },
-        ...(isOut ? [{ name: 'from', label: t === 'transfer' ? 'من قسم' : 'من قسم', type: 'select', required: true, options: locOpts(b) }] : []),
-        ...(isIn || t === 'transfer' ? [{ name: 'to', label: t === 'transfer' ? 'إلى قسم' : 'إلى قسم', type: 'select', required: true, options: locOpts(b) }] : []),
-        { name: 'qty', label: 'الكمية', type: 'number', decimal: true, required: true },
-        { name: 'batch', label: 'رقم الدفعة (إن وُجد)', dir: 'ltr' }, { name: 'expiry', label: 'تاريخ الصلاحية', type: 'date' },
-        ...(t === 'receipt' ? [{ name: 'cost', label: 'سعر الوحدة (اختياري)', type: 'number', decimal: true }] : []),
-        ...(t === 'issue' ? [{ name: 'site', label: 'المزرعة / الموقع', type: 'select', placeholder: '— بدون —', options: b.sites.map((s) => [s.id, s.name]) }] : []),
-        { name: 'reason', label: adj ? 'السبب (إلزامي)' : 'ملاحظة', required: adj, full: true }],
-      onSubmit: async (v) => {
-        let bid = null;
-        if (v.batch) bid = (await api.rpc('wh_batch_save', { p_item: v.itm, p_code: v.batch, p_expiry: v.expiry || null })).id;
-        return api.rpc('wh_move', { p_type: t, p_item: v.itm, p_batch: bid, p_from: v.from || null, p_to: v.to || null, p_qty: v.qty, p_cost: v.cost ?? null, p_reason: v.reason || null, p_vehicle: null, p_site: v.site || null, p_key: uid() });
-      } });
+    const x = await moveForm(b, t);
     if (x) { saved('تم تسجيل الحركة'); reload(); }
   });
 }
@@ -91,14 +103,15 @@ export async function renderRequests(el, id) {
   const reload = () => renderRequests(el, id);
   const form = async () => {
     const lines = []; // [{item_id, qty}] تُجمع في النموذج
-    return openForm({ title: 'طلب صرف جديد', submitText: 'حفظ كمسودة', draft: false,
+    const done = openForm({ title: 'طلب صرف جديد', submitText: 'حفظ كمسودة', draft: false,
       fields: [{ name: 'wh', label: 'المستودع', type: 'select', required: true, options: b.wh.map((w) => [w.id, w.name]) },
         { name: 'site', label: 'المزرعة / الموقع', type: 'select', placeholder: '— بدون —', options: b.sites.map((s) => [s.id, s.name]) },
         { name: 'purpose', label: 'الغرض', required: true, full: true },
         { name: 'itm', label: 'الصنف', type: 'select', required: true, options: b.items.map((i) => [i.id, i.name]) }, { name: 'qty', label: 'الكمية', type: 'number', decimal: true, required: true },
         { name: 'itm2', label: 'صنف ثانٍ (اختياري)', type: 'select', placeholder: '—', options: b.items.map((i) => [i.id, i.name]) }, { name: 'qty2', label: 'الكمية', type: 'number', decimal: true }],
-      onSubmit: (v) => { lines.push({ item_id: v.itm, qty: v.qty }); if (v.itm2 && v.qty2) lines.push({ item_id: v.itm2, qty: v.qty2 });
+      onSubmit: (v) => { lines.length = 0; lines.push({ item_id: v.itm, qty: v.qty }); if (v.itm2 && v.qty2) lines.push({ item_id: v.itm2, qty: v.qty2 });
         return api.rpc('wh_request_save', { p_id: null, p_warehouse: v.wh, p_site: v.site || null, p_vehicle: null, p_purpose: v.purpose, p_needed: null, p_lines: lines }); } });
+    scanInto('itm', itmOf(b)); scanInto('itm2', itmOf(b)); return done;
   };
   const r = id && reqs.find((x) => x.id === id);
   if (!r) {
@@ -134,9 +147,11 @@ export async function renderRequests(el, id) {
     else if (a === 'cancel') { if (!await openForm({ title: 'إلغاء الطلب', draft: false, submitText: 'إلغاء الطلب', fields: [{ name: 'n', label: 'السبب', required: true, full: true }], onSubmit: (v) => api.rpc('wh_request_cancel', { p_id: r.id, p_reason: v.n }) })) return; }
     else if (a === 'receive') await api.rpc('wh_request_receive', { p_id: r.id, p_note: null });
     else if (a === 'issue') {
-      const x = await openForm({ title: 'صرف الطلب', draft: false, submitText: 'صرف', intro: 'اختر القسم الذي يُصرف منه كل صنف. الصرف يخصم من الرصيد ويُسجَّل في السجل.',
+      const done = openForm({ title: 'صرف الطلب', draft: false, submitText: 'صرف', intro: 'اختر القسم الذي يُصرف منه كل صنف. الصرف يخصم من الرصيد ويُسجَّل في السجل.',
         fields: lines.map((l, i) => ({ name: 'loc' + i, label: `${nameOf(b.items, l.item_id)} (${num(l.qty_approved, 2)}) من قسم`, type: 'select', required: true, options: avail.map((v) => [v.id, `${v.name} (${v.code})`]) })),
         onSubmit: (v) => api.rpc('wh_request_issue', { p_id: r.id, p_picks: lines.map((l, i) => ({ line_id: l.id, location_id: v['loc' + i], batch_id: null, qty: l.qty_approved })) }) });
+      lines.forEach((l, i) => scanInto('loc' + i, locOf(b), 'القسم'));
+      const x = await done;
       if (!x) return;
     }
     saved('تم'); reload();
@@ -156,9 +171,10 @@ export async function renderCounts(el, id) {
         ${raw(cs.map((x) => html`<tr><td><a href="#/warehouse/counts/${x.id}" class="num"><b>${x.count_no}</b></a></td><td><span class="tag">${x.status === 'approved' ? 'معتمد' : x.status === 'cancelled' ? 'ملغي' : x.status === 'review' ? 'للمراجعة' : 'جارٍ'}</span></td><td>${nameOf(b.wh, x.warehouse_id)}</td><td>${x.location_ids.map((i) => nameOf(b.locs, i)).join('، ')}</td><td class="num">${dateTime(x.started_at)}</td></tr>`).join(''))}</tbody></table></div>` : '<p class="muted pad">لا جرد بعد.</p>')}</section>`;
     el.onclick = (e) => act(async () => {
       if (!e.target.closest('[data-cn=new]')) return;
-      const x = await openForm({ title: 'بدء جرد', draft: false, submitText: 'بدء', intro: 'الأقسام المختارة تُجمَّد (لا حركة عليها) حتى اعتماد الجرد.',
+      const done = openForm({ title: 'بدء جرد', draft: false, submitText: 'بدء', intro: 'الأقسام المختارة تُجمَّد (لا حركة عليها) حتى اعتماد الجرد.',
         fields: [{ name: 'loc', label: 'القسم', type: 'select', required: true, options: locOpts(b) }, { name: 'n', label: 'ملاحظة', full: true }],
         onSubmit: (v) => { const l = b.locs.find((y) => y.id === v.loc); return api.rpc('wh_count_start', { p_warehouse: l.warehouse_id, p_locations: '{' + v.loc + '}', p_notes: v.n || null }); } });
+      scanInto('loc', locOf(b), 'القسم'); const x = await done;
       if (x) { saved('بدأ الجرد'); location.hash = '#/warehouse/counts/' + x.id; }
     });
     return;
@@ -167,7 +183,7 @@ export async function renderCounts(el, id) {
   const open = c.status === 'open';
   const diff = (l) => (l.counted_qty == null ? null : Number(l.counted_qty) - Number(l.expected_qty));
   el.innerHTML = html`${raw(tabs('counts'))}<div class="no-print print-bar"><a class="back" href="#/warehouse/counts">${icon('back')}<span>الجرد</span></a><div class="btn-row">
-    ${raw((open && canEdit ? html`<button class="btn" data-cn="add">+ صنف وُجد</button><button class="btn btn-primary" data-cn="finish">إنهاء العدّ</button>` : '') + (c.status === 'review' && canApprove ? html`<button class="btn btn-primary" data-cn="approve">اعتماد وتصحيح الأرصدة</button>` : '')
+    ${raw((open && canEdit ? html`<button class="btn" data-cn="scan">${icon('camera')}<span>مسح صنف</span></button><button class="btn" data-cn="add">+ صنف وُجد</button><button class="btn btn-primary" data-cn="finish">إنهاء العدّ</button>` : '') + (c.status === 'review' && canApprove ? html`<button class="btn btn-primary" data-cn="approve">اعتماد وتصحيح الأرصدة</button>` : '')
       + (['open', 'review'].includes(c.status) && canEdit ? html`<button class="btn" data-cn="cancel">إلغاء</button>` : ''))}</div></div>
     <div class="page-head"><div><h1>${c.count_no}</h1><p class="muted small">${nameOf(b.wh, c.warehouse_id)} · ${c.location_ids.map((i) => nameOf(b.locs, i)).join('، ')} · ${c.status === 'open' ? 'جارٍ العدّ' : c.status === 'review' ? 'للمراجعة' : c.status === 'approved' ? 'معتمد' : 'ملغي'}</p></div></div>
     <section class="panel"><div class="table-wrap"><table class="log"><thead><tr><th>القسم</th><th>الصنف</th><th>المتوقع</th><th>المعدود</th><th>الفرق</th></tr></thead><tbody>
@@ -180,15 +196,61 @@ export async function renderCounts(el, id) {
   }), { once: false });
   el.onclick = (e) => act(async () => {
     const a = e.target.closest('[data-cn]')?.dataset.cn; if (!a) return;
+    if (a === 'scan') {
+      const code = await scanCode({ title: 'مسح صنف للعدّ' }); if (!code) return;
+      const it = findItem(b.items, code), ins = it ? [...el.querySelectorAll(`[data-item="${it.id}"]`)] : [];
+      if (!ins.length) { toast(it ? `${it.name} غير موجود في قائمة هذا الجرد. استعمل «+ صنف وُجد».` : `الباركود ${code} غير مسجل.`, 'error'); return; }
+      const i = ins.find((x) => x.value === '') || ins[0]; i.scrollIntoView({ block: 'center' }); i.focus(); i.select(); return;
+    }
     if (a === 'finish') await api.rpc('wh_count_finish', { p_id: c.id });
     else if (a === 'approve') await api.rpc('wh_count_approve', { p_id: c.id, p_note: null });
     else if (a === 'cancel') { if (!await openForm({ title: 'إلغاء الجرد', draft: false, fields: [{ name: 'n', label: 'السبب', required: true, full: true }], onSubmit: (v) => api.rpc('wh_count_cancel', { p_id: c.id, p_reason: v.n }) })) return; }
     else if (a === 'add') {
-      if (!await openForm({ title: 'صنف وُجد غير مسجّل', draft: false, fields: [{ name: 'loc', label: 'القسم', type: 'select', required: true, options: c.location_ids.map((i) => [i, nameOf(b.locs, i)]) },
+      const done = openForm({ title: 'صنف وُجد غير مسجّل', draft: false, fields: [{ name: 'loc', label: 'القسم', type: 'select', required: true, options: c.location_ids.map((i) => [i, nameOf(b.locs, i)]) },
         { name: 'itm', label: 'الصنف', type: 'select', required: true, options: b.items.map((i) => [i.id, i.name]) }, { name: 'q', label: 'الكمية', type: 'number', decimal: true, required: true }],
-        onSubmit: (v) => api.rpc('wh_count_line_set', { p_count: c.id, p_location: v.loc, p_item: v.itm, p_batch: null, p_qty: v.q, p_note: 'وُجد' }) })) return;
+        onSubmit: (v) => api.rpc('wh_count_line_set', { p_count: c.id, p_location: v.loc, p_item: v.itm, p_batch: null, p_qty: v.q, p_note: 'وُجد' }) });
+      scanInto('itm', itmOf(b)); if (!await done) return;
     }
     saved('تم'); reload();
+  });
+}
+
+// ---------- مسح باركود: يفتح الصنف أو القسم أو الأصل ----------
+export async function renderGo(el, code) {
+  const canEdit = api.can('edit');
+  const scan = async () => { const c = await scanCode({ title: 'مسح صنف أو قسم أو أصل' }); if (c) { const h = '#/warehouse/go/' + encodeURIComponent(c); if (location.hash === h) renderGo(el, c); else location.hash = h; } };
+  const scanBtn = html`<button class="btn btn-primary" data-go="scan">${icon('camera')}<span>مسح باركود</span></button>`;
+  if (!code) {
+    el.innerHTML = html`${raw(tabs('go'))}<div class="empty"><h1>مسح باركود</h1><p>امسح ملصق صنف أو قسم أو أصل، أو باركود المورد على الكرتون.</p>${raw(scanBtn)}</div>`;
+    el.onclick = (e) => { if (e.target.closest('[data-go=scan]')) scan(); }; return;
+  }
+  try { code = decodeURIComponent(code); } catch (_) { /* رمز فيه % */ }
+  let b, as;
+  try { [b, as] = await Promise.all([base(), api.get('wh_assets', { select: 'id,barcode,asset_no', barcode: `eq.${code.toUpperCase()}`, limit: 1 })]); } catch (e) { fail(el, 'مسح باركود', e); return; }
+  if (as[0]) { location.replace('#/warehouse/assets/' + as[0].id); return; }
+  const it = findItem(b.items, code), loc = it ? null : findLoc(b.locs, code), reload = () => renderGo(el, code);
+  if (!it && !loc) {
+    el.innerHTML = html`${raw(tabs('go'))}<div class="empty"><h1>الباركود غير مسجل</h1><p class="num" dir="ltr">${code}</p><div class="btn-row" style="justify-content:center">${raw(scanBtn)}${raw(canEdit && !/^(WH|AS|IT)-/i.test(code) ? '<button class="btn" data-go="new">إضافة صنف بهذا الباركود</button>' : '')}</div></div>`;
+    el.onclick = (e) => act(async () => {
+      const k = e.target.closest('[data-go]')?.dataset.go;
+      if (k === 'scan') scan();
+      else if (k === 'new') { const cats = await api.get('wh_categories', { select: '*', is_active: 'eq.true', order: 'name.asc' }); if (await itemForm(null, cats, { barcode: code })) { saved('تمت إضافة الصنف'); reload(); } }
+    });
+    return;
+  }
+  const rows = await api.get('v_wh_balance', { select: '*', [it ? 'item_id' : 'location_id']: `eq.${(it || loc).id}`, order: it ? 'location_name.asc' : 'item_name.asc', limit: 500 });
+  const tot = rows.reduce((n, r) => n + Number(r.qty), 0);
+  const wname = (id) => nameOf(b.wh, id);
+  const ops = !canEdit || (loc && loc.is_structural) ? [] : [['receipt', 'استلام'], ...(rows.length ? [['issue', 'صرف'], ['transfer', 'نقل']] : [])];
+  el.innerHTML = html`${raw(tabs('go'))}<div class="page-head row"><div><h1>${(it || loc).name} <span class="code num">${(it || loc).barcode}</span></h1><p class="muted small">${it ? `الرصيد ${num(tot, 2)} ${it.unit || ''} · الحد الأدنى ${num(it.min_qty, 2)}` : `${wname(loc.warehouse_id)} · ${num(rows.length)} صنف`}</p></div>
+    <div class="btn-row no-print">${raw(ops.map(([k, t]) => html`<button class="btn" data-go="${k}">${t}</button>`).join(''))}${raw(scanBtn)}</div></div>
+    <section class="panel"><header><h2>${it ? 'أين يوجد' : 'الموجود في القسم'}</h2></header>${raw(rows.length ? html`<div class="table-wrap"><table class="log"><thead><tr><th>${it ? 'القسم' : 'الصنف'}</th><th>الدفعة</th><th>الصلاحية</th><th>الكمية</th></tr></thead><tbody>
+      ${raw(rows.map((r) => html`<tr><td>${it ? `${wname(r.warehouse_id)} › ${r.location_name}` : r.item_name}</td><td class="num">${r.batch_code || '—'}</td><td class="num">${r.expiry_date ? date(r.expiry_date) : '—'}</td><td class="num">${num(r.qty, 2)} ${r.unit || ''}</td></tr>`).join(''))}</tbody></table></div>` : '<p class="muted pad">لا رصيد.</p>')}</section>`;
+  el.onclick = (e) => act(async () => {
+    const k = e.target.closest('[data-go]')?.dataset.go; if (!k) return;
+    if (k === 'scan') { scan(); return; }
+    const v = it ? { itm: it.id, ...(k !== 'receipt' && rows.length === 1 ? { from: rows[0].location_id, batch: rows[0].batch_code } : {}) } : { [k === 'receipt' ? 'to' : 'from']: loc.id, ...(k !== 'receipt' && rows.length === 1 ? { itm: rows[0].item_id, batch: rows[0].batch_code } : {}) };
+    if (await moveForm(b, k, v)) { saved('تم تسجيل الحركة'); reload(); }
   });
 }
 
@@ -229,7 +291,7 @@ export async function renderAssets(el, id) {
     ${raw(canEdit && a.is_active ? html`<button class="btn btn-primary" data-as="${a.status === 'assigned' ? 'return' : 'handover'}">${a.status === 'assigned' ? 'استرجاع' : 'تسليم'}</button><button class="btn" data-as="move">نقل</button><button class="btn" data-as="check">تم الجرد</button><button class="btn" data-as="status">الحالة</button><button class="btn" data-as="edit">تعديل</button><button class="btn" data-as="arch">أرشفة</button>` : '')}
     <button class="btn" data-as="print">طباعة الملصق</button></div></div>
     <div class="page-head"><div><h1>${a.name} <span class="code num">${a.asset_no}</span> <span class="tag">${AST[a.status]}</span></h1><p class="muted small">${nameOf(b.sites, a.site_id)} · ${a.holder_name ? 'عند ' + a.holder_name : nameOf(b.locs, a.location_id)} · ${a.serial_no || ''} ${a.purchase_cost != null ? '· ' + money(a.purchase_cost) : ''} ${a.last_checked_at ? '· آخر جرد ' + date(a.last_checked_at) : ''}</p></div>
-      <figure class="wh-label"><img src="${qrSvg(a.barcode, 4)}" width="96" height="96" alt="باركود ${a.barcode}"><figcaption><span class="num" dir="ltr">${a.barcode}</span></figcaption></figure></div>
+      <figure class="wh-label"><img src="${qrSvg(codeUrl(a.barcode), 4)}" width="96" height="96" alt="باركود ${a.barcode}"><figcaption><span class="num" dir="ltr">${a.barcode}</span></figcaption></figure></div>
     <section class="panel"><header><h2>السجل</h2></header><ul class="pad">${raw(ev.map((x) => html`<li><span class="num">${dateTime(x.at)}</span> · ${x.actor_name} · <b>${{ register: 'تسجيل', handover: 'تسليم', return: 'استرجاع', move: 'نقل', status: 'تغيير حالة', check: 'جرد', note: 'ملاحظة' }[x.event_type]}</b> ${x.holder_name ? '(' + x.holder_name + ')' : ''} ${x.note || ''}
       ${raw(['handover', 'return'].includes(x.event_type) && sigs[x.id] ? html`<div class="sg-row">${raw(signSlot('requester', sigs[x.id].requester, { entityType: 'other', entityId: 'wh_asset_event:' + x.id, title: x.event_type === 'handover' ? 'توقيع المستلِم' : 'توقيع المُسترجِع' }))}</div>` : '')}</li>`).join(''))}</ul></section>`;
   bindSignSlots(el, reload);

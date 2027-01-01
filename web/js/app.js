@@ -113,7 +113,7 @@ import { pruneDrafts } from './drafts.js';
 import { registerWorker } from './push.js';
 import { arabizePage } from './parts-ar.js';
 
-export const VERSION = '1.58';
+export const VERSION = '1.59';
 
 // القائمة الرئيسية (بالترتيب المطلوب). phase = المرحلة التي يُبنى فيها القسم
 export const NAV = [
