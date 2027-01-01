@@ -98,7 +98,7 @@ import { saved } from './form.js';
 import { pruneDrafts } from './drafts.js';
 import { registerWorker } from './push.js';
 
-export const VERSION = '1.55';
+export const VERSION = '1.56';
 
 // القائمة الرئيسية (بالترتيب المطلوب). phase = المرحلة التي يُبنى فيها القسم
 export const NAV = [
@@ -114,7 +114,7 @@ export const NAV = [
   { id: 'oil',         t: 'تغيير الزيت',               ic: 'oil',       phase: 4 },
   { id: 'requests',    t: 'طلب صيانة',                 ic: 'wrench',    phase: 4 },
   { id: 'purchase',    t: 'أوامر الشراء',               ic: 'invoice',   phase: 4 },  // 1.42: توقيع موحد
-  { id: 'farms',       t: 'المزارع',                    ic: 'home',      phase: 4 },  // 1.55: كل مزرعة بسياراتها ومستودعاتها وأصولها وتكلفتها (0040)
+  { id: 'farms',       t: 'المزارع',                    ic: 'home',      phase: 4 },  // 1.56: كل مزرعة بسياراتها ومستودعاتها وأصولها وتكلفتها (0040)
   { id: 'warehouse',   t: 'المستودعات',                 ic: 'home',      phase: 4 },  // 1.50: مستودعات وأقسام وأصناف وباركود (0035)
   { id: 'costs',       t: 'تكاليف الصيانة',             ic: 'invoice',   phase: 4 },  // 1.34: من ملف Excel
   { id: 'custody',     t: 'العهدة الشخصية',            ic: 'invoice',   phase: 4, sens: true },  // 1.43: من ورقة عهدة_شخصية، يظهر لمن عنده view_sensitive
