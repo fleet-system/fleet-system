@@ -1042,3 +1042,50 @@ button.cal-cell { cursor: pointer; }
 .page-head:has([data-cost-filters]) { grid-template-columns: minmax(0, 1fr); }
 [data-cost-filters] select, [data-cost-filters] input { min-width: 130px; }
 [data-vc] .note { margin-top: 12px; }
+
+/* 1.57: أعلى صفحة السيارة، ولوحة طلبات الصيانة بأعمدة */
+.vhero { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin: 0 0 16px; }
+.vh-tile { display: flex; flex-direction: column; gap: 6px; min-width: 0; padding: 12px 14px; border: 1px solid var(--line); border-radius: 12px; }
+.vh-name, .vh-note { font-size: 12.5px; color: var(--muted); }
+.vh-note { margin-top: auto; }
+.vh-val { font-size: 1.7rem; line-height: 1.25; font-weight: 700; }
+.vh-val small, .vh-odo small { font-size: .8rem; font-weight: 500; color: var(--muted); }
+.vh-val.bad { color: var(--bad); } .vh-val.warn { color: var(--warn); }
+.vh-none { font-size: 1.05rem; font-weight: 600; color: var(--muted); }
+.vh-odo { display: flex; align-items: center; justify-content: flex-end; gap: 3px; }
+.vh-odo i { display: grid; place-items: center; flex: 0 1 27px; min-width: 0; height: 36px; border-radius: 6px; background: #1F1C18; color: #fff; font: 700 1.15rem/1 var(--font-display, inherit); font-variant-numeric: tabular-nums; }
+.vh-odo i.zero { color: #A39C92; }
+.vh-odo small { margin-inline-start: 4px; }
+.vh-bar { display: block; height: 6px; border-radius: 3px; background: var(--line); overflow: hidden; }
+.vh-bar i { display: block; height: 100%; border-radius: 3px; background: var(--ok); }
+.vh-bar.warn i { background: var(--warn); } .vh-bar.bad i { background: var(--bad); }
+.vh-months { display: grid; grid-template-columns: repeat(6, 1fr); gap: 5px; height: 48px; margin-top: auto; }
+.vh-months > span { display: flex; flex-direction: column; justify-content: flex-end; align-items: stretch; height: 100%; min-height: 0; }
+.vh-months > span::before { content: none; }
+.vh-months i { display: block; flex: none; max-height: calc(100% - 15px); border-radius: 3px 3px 0 0; background: var(--muted); opacity: .45; }
+.vh-months i.now { background: var(--palm); opacity: 1; }
+.vh-months em { font-style: normal; font-size: 10.5px; line-height: 15px; text-align: center; color: var(--muted); }
+.seg { display: inline-flex; gap: 4px; }
+.seg .btn[aria-pressed=true] { background: var(--ink); color: var(--panel); border-color: var(--ink); }
+.board { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; align-items: start; margin-bottom: 12px; }
+.bcol { display: grid; gap: 10px; padding: 12px; border: 1px solid var(--line); border-top: 3px solid var(--muted); border-radius: 12px; background: var(--panel); min-width: 0; }
+.bcol.b-wait { border-top-color: var(--warn); } .bcol.b-work { border-top-color: var(--palm); } .bcol.b-done { border-top-color: var(--ok); }
+.bcol h2 { display: flex; justify-content: space-between; align-items: center; margin: 0; font-size: 1rem; }
+.bcard { display: grid; gap: 8px; padding: 12px; border: 1px solid var(--line); border-radius: 10px; min-width: 0; }
+.bcard > a { display: grid; gap: 5px; color: inherit; text-decoration: none; min-width: 0; }
+.bcard > a:hover .bc-fault { text-decoration: underline; }
+.bc-top { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 8px; }
+.bc-fault { overflow-wrap: anywhere; }
+.bc-meta, .bc-none { font-size: 12.5px; color: var(--muted); margin: 0; }
+.bcard .btn { min-height: 44px; width: 100%; justify-content: center; }
+@media (max-width: 1000px) {
+  .vhero { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .board { grid-template-columns: repeat(4, minmax(250px, 78vw)); overflow-x: auto; scroll-snap-type: x proximity; padding-bottom: 6px; }
+  .bcol { scroll-snap-align: start; }
+}
+@media (max-width: 420px) { .vh-tile { padding: 10px; } .vh-val { font-size: 1.35rem; } .vh-odo i { height: 30px; font-size: .95rem; } .vh-odo { gap: 2px; } }
+@media print { .vhero { grid-template-columns: repeat(4, 1fr); } .vh-odo i { background: none; color: #000; border: 1px solid #999; } }
+.list-total[hidden] { display: none !important; }
+:root .head-actions .seg .btn[aria-pressed=true] { background: var(--ink); color: var(--panel); border-color: var(--ink); }
+:root[data-theme=glass] .head-actions .seg .btn[aria-pressed=true] { background: #1F1C18; color: #fff; border-color: #1F1C18; }
+:root .bcard > a, :root .bcard > a:hover, :root .bcard .bc-fault, :root .bcard .plate { color: var(--ink); }

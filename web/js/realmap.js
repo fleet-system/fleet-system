@@ -17,6 +17,8 @@ export function loadMapLib() {
   });
   return loading;
 }
+// 1.57: جوال أو توفير بيانات = لا خريطة ثقيلة تلقائياً (مكتبة 1 ميجا وصور كثيرة ورسم مستمر)
+export const lite = () => matchMedia('(max-width: 999px), (pointer: coarse)').matches || !!navigator.connection?.saveData;
 export function webglOk() {
   try { const c = document.createElement('canvas'); return !!(c.getContext('webgl2') || c.getContext('webgl')); } catch { return false; }
 }

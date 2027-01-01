@@ -3,8 +3,7 @@ import * as api from '../api.js';
 import { html, raw } from '../ui.js';
 import { num, date, todayISO } from '../fmt.js';
 import { mergeCosts } from '../cost-merge.js';
-import { kmFromNotes } from '../predict.js';
-import { vehicleCosts, KINDS, MIN_DAYS, MIN_KM } from '../vehicle-cost.js';
+import { vehicleCosts, odoPoints, KINDS, MIN_DAYS, MIN_KM } from '../vehicle-cost.js';
 import { csvDownload } from '../listpage.js';
 
 const st = { from: '', to: '' };
@@ -20,12 +19,7 @@ export async function renderVehicleCosts(el) {
     api.get('odometer_readings', { select: 'vehicle_id,reading,read_at' }),
   ]);
   const expenses = mergeCosts(vx, oil.concat(maint), lines);
-  const points = {};
-  const add = (id, d, km) => { if (id && d && km > 0) (points[id] ||= []).push({ date: String(d).slice(0, 10), km: Number(km) }); };
-  vehicles.forEach((v) => add(v.id, v.odometer_updated_at, v.odometer));
-  readings.forEach((r) => add(r.vehicle_id, r.read_at, r.reading));
-  oil.forEach((o) => add(o.vehicle_id, o.change_date, o.odometer));
-  lines.filter((c) => c.category === 'oil').forEach((c) => add(c.vehicle_id, c.line_date, kmFromNotes(c.notes) || kmFromNotes(c.description)));
+  const points = odoPoints({ vehicles, readings, oil, lines });
 
   let shown = [];
   const draw = () => {

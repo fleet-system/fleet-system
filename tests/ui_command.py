@@ -79,7 +79,12 @@ with sync_playwright() as p:
     # 3) خريطة المزارع الحية = نفس بيانات السيارات
     for w in (1360, 390):
         c, g = new_ctx(b, w, 900); login(g)
-        g.goto(f'{BASE}#/dashboard'); g.wait_for_selector('[data-fleet-map] .cc-real .cc-farm [data-car]'); g.wait_for_timeout(600)
+        g.goto(f'{BASE}#/dashboard'); g.wait_for_selector('[data-fleet-map] [data-car]', state='attached')
+        if w < 600:  # 1.57: الجوال خفيف: الرسم أولاً، والقمر الصناعي بضغطة
+            g.wait_for_selector('[data-real-map]'); g.wait_for_timeout(1500)
+            ok(g.locator('.cc-real').count() == 0 and g.evaluate('!window.maplibregl'), f'[{w}] map library not loaded until asked')
+            g.click('[data-real-map]')
+        g.wait_for_selector('[data-fleet-map] .cc-real .cc-farm [data-car]'); g.wait_for_timeout(600)
         ok(g.locator('[data-fleet-map] svg').count() == 0, f'[{w}] real satellite map replaced the drawing')
         ok(g.locator('.cc-real .cc-farm').count() == 4, f'[{w}] 4 farms placed at their real locations')
         n_db = int(sql('select count(*) from v_vehicles_overview'))

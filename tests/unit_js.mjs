@@ -170,6 +170,19 @@ eq(o, ['السيارات', 1501, 'نص <b>&"خاص"</b>', 'VEH-1500', 3, '2026-1
   eq([r.total, r.unlinked, r.rows[0].total, r.rows[0].perKm, r.rows[1].perKm], [1800, 50, 1700, 0.2, null], 'vehicle cost: totals, unlinked, cost per km over the readings window only');
 }
 
+// ---- 1.57 أعلى صفحة السيارة
+{
+  const { heroModel } = await import('../web/js/vehicle-hero.js');
+  const m = heroModel({ today: '2027-01-15', v: { id: 'v1', odometer: 9000, odometer_updated_at: '2026-12-20T09:00:00Z', oil_next_odometer: 14000, oil_remaining_km: 2500 },
+    odo: [{ vehicle_id: 'v1', reading: 4000, read_at: '2026-06-01T08:00:00Z' }], oil: [{ id: 'o1', vehicle_id: 'v1', change_date: '2026-06-01', odometer: 4000, invoice_no: 'A1' }],
+    costs: [{ category: 'oil_change', record_id: 'o1', vehicle_id: 'v1', expense_date: '2026-06-01', total: 200 }, { category: 'accident', record_id: 'x', vehicle_id: 'v1', expense_date: '2026-12-01', total: 9999 }],
+    lines: [{ id: 'c1', category: 'oil', vehicle_id: 'v1', line_date: '2026-06-01', invoice_no: 'A1', amount: 200 }, { id: 'c2', category: 'maintenance', vehicle_id: 'v1', line_date: '2026-12-10', invoice_no: 'B1', amount: 800 }, { id: 'c3', category: 'tires', vehicle_id: 'v1', line_date: '2025-01-01', invoice_no: 'C1', amount: 5000 }] });
+  eq([m.year, m.perKm, m.km, m.left, m.oilPct], [1000, 0.2, 5000, 2500, 25], 'vehicle hero: last year counted once, no accidents, cost per km, oil left');
+  eq(m.months.map((x) => [x.key, x.total]), [['2026-08', 0], ['2026-09', 0], ['2026-10', 0], ['2026-11', 0], ['2026-12', 800], ['2027-01', 0]], 'vehicle hero: six months across the new year');
+  const e = heroModel({ today: '2027-01-15', v: { id: 'v2', odometer: 0 } });
+  eq([e.year, e.perKm, e.left, e.oilPct], [0, null, null, null], 'vehicle hero: nothing recorded = no guess');
+}
+
 console.log(`unit_js TZ=${process.env.TZ || 'default'}: PASS ${pass}, FAIL ${fails.length}`);
 for (const f of fails) 
 console.log('  FAIL', f);
